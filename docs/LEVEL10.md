@@ -12,7 +12,7 @@ On 2026-12-31 the browser was named Knowhere. The checks below and the checksum 
 | --- | --- |
 | Installer and reproducible build workflow | Done. The build workflow runs on GitHub and gives the same installer as the development computer. |
 | Signed updates | Done. Off until an address and a key are set. |
-| Publish files, checksums, components, notices | All are made. **Not published.** |
+| Publish files, checksums, components, notices | All are made, and GitHub put them into a draft release for the tag `v0.1.0`. **Not published.** |
 | Fast security updates of the engine | Check and steps exist. **No update was carried out with them,** and the engine is out of support today. |
 | Linux and macOS | **Not tested and not supported.** No document says otherwise. |
 | Publish documentation, privacy policy, release notes | Written. **Not published.** |
@@ -78,7 +78,7 @@ The browser moves the data of the old name `PrivacyBrowser` to `Knowhere` at its
 ## Limitations
 
 - The fixed build tools get no updates by themselves. [Release a version](RELEASING.md) shows how to replace them.
-- The daily engine check and the build attestation have not run on GitHub yet.
+- The daily engine check has not run on GitHub yet.
 - The installer is not signed for Windows. The step for it exists but was never tried.
 - The windows of the installer were not checked by eye. All tests ran it without questions.
 - If the private key is lost or stolen, installed copies cannot be given a new one except by an update signed with the old key.
