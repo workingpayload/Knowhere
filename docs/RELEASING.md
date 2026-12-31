@@ -54,7 +54,7 @@ Needs Rust 1.96.1, the Visual Studio C++ Build Tools, Python and [Inno Setup](ht
    powershell -ExecutionPolicy Bypass -File release.ps1
    ```
 
-   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those of the build workflow. If only the signature differs, that is expected.
+   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those in the log of the build workflow. The workflow deletes its own files after a day. If only the signature differs, that is expected.
 4. Test the installer on a new Windows, for example in a virtual machine. Copy the installers and `tests\clean_machine.ps1` there:
 
    ```powershell

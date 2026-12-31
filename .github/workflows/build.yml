@@ -27,8 +27,13 @@ jobs:
           rustup toolchain install 1.96.1 --profile minimal --component clippy,rustfmt,rust-docs --no-self-update
           if ($LASTEXITCODE) { exit 1 }
           rustup default 1.96.1
-          choco install innosetup --version 6.7.3 --yes --no-progress
+          $inno = "$env:RUNNER_TEMP\innosetup.exe"
+          curl.exe --fail --silent --show-error --location --retry 3 --output $inno https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
           if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $inno).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Not the expected Inno Setup.' }
+          # release.ps1 prefers this place to a version that the server brings.
+          $setup = Start-Process $inno '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -PassThru -Wait
+          if ($setup.ExitCode) { exit 1 }
           cargo install cargo-audit --locked
       - name: Known vulnerabilities
         run: |
@@ -56,6 +61,8 @@ jobs:
           name: release-files
           path: target/release-files
           if-no-files-found: error
+          # Anyone with an account can download it, and it is not a release.
+          retention-days: 1
 
   install:
     needs: build
