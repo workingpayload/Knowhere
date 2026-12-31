@@ -21,6 +21,8 @@ UninstallDisplayIcon={app}\{#Program}.exe
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
+; Otherwise the time zone of the computer would change the installer.
+TimeStampsInUTC=yes
 OutputDir={#Output}
 OutputBaseFilename={#Program}-{#Version}-x64-setup
 #ifdef Sign
