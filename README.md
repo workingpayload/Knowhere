@@ -4,7 +4,7 @@ A single-window Windows x64 browser built with Rust, CEF Views and Chromium. It 
 
 ## Install, update and remove
 
-**There is no public download yet,** because the bundled Chromium is out of support. [Release a version](docs/RELEASING.md) describes how to build the installer.
+**[Download the test version](https://github.com/workingpayload/Knowhere/releases).** It is not for everyday browsing: the bundled Chromium is out of support and has known critical holes. [Release a version](docs/RELEASING.md) describes how to build the installer yourself.
 
 The installer works for the current Windows user and needs no administrator. It is not signed, so Windows warns about an unknown publisher. It refuses to replace a newer version, and asks you to close the browser if it is open.
 
@@ -232,7 +232,7 @@ The CEF root directory is under the same local profile. History and the download
 - [Request interception points](docs/REQUEST_INTERCEPTION.md)
 - [Plan](plan.md) and [code map](codemap.md)
 
-`python packaging\engine.py` tells whether the engine still gets security fixes and which builds exist. Do not distribute a build with an outstanding critical security fix.
+`python packaging\engine.py` tells whether the engine still gets security fixes and which builds exist. Offer a build with an outstanding critical security fix only as a pre-release for testing.
 
 ## Licence
 

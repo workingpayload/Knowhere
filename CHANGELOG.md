@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0, pre-release, 2027-01-01
 
 - Established the Level 1 Rust workspace and single-page command/event model. Added tested address parsing, configurable in-memory search and home targets, navigation controls and page state transitions.
 - Added a local JavaScript and CSS layout fixture for the pending CEF proof. Only script syntax has passed verification.
@@ -30,6 +30,6 @@
 - Added a threat model, a security update policy and security tests. Level 9 is not fully accepted: the bundled Chromium 158 is out of support, and no independent review has taken place.
 - Added an installer for the current Windows user, with a licence, notices, a list of components and checksums. Builds on different computers give the same installer, byte for byte.
 - Added signed updates that ask before downloading and installing, and refuse older versions. They are off until an address and a key are set.
-- Added a daily check of the engine for missing security fixes, build workflows, a privacy policy and release notes. The build workflow runs on GitHub, and puts the installer of a tagged version into a draft release. The daily check has not run there yet.
-- The project is now under the Mozilla Public License 2.0. Nothing is published: Chromium 158 is out of support.
+- Added a daily check of the engine for missing security fixes, build workflows, a privacy policy and release notes. The build workflow runs on GitHub, and publishes the installer of a tagged version. The daily check has not run there yet.
+- The project is now under the Mozilla Public License 2.0. This version is for testing only: Chromium 158 is out of support.
 - The browser is now called Knowhere. The first start moves existing profiles from the old folder, `PrivacyBrowser`, to `Knowhere`.

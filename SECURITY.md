@@ -1,10 +1,10 @@
 # Security
 
-This is a development build. **No independent security review has taken place, and the bundled Chromium is out of support.** Do not distribute it, and do not use it for sensitive accounts. The [Level 9 record](docs/LEVEL9.md) says what was checked and what was not.
+The published version 0.1.0 is for testing only. **No independent security review has taken place, and the bundled Chromium is out of support and has known critical holes.** Do not use it for everyday browsing or for sensitive accounts. The [Level 9 record](docs/LEVEL9.md) says what was checked and what was not.
 
 ## Report a vulnerability
 
-**There is no reporting address yet.** One is required before the first release and must be added here. Until then, do not publish details of a problem in a public place.
+**There is no reporting address yet.** One is required before the first full release and must be added here. Until then, do not publish details of a problem in a public place.
 
 A useful report names the version, the steps, what an attacker gains, and a small page or file that shows it. Leave out personal data and real profiles.
 
@@ -34,7 +34,7 @@ These times are goals, not promises. They count from the day a CEF build with th
 
 - Use only a CEF branch that still gets security fixes. Prefer the long-term branch, and move before its support ends.
 - `packaging\engine.py` compares the engine with the CEF builds and the `cef` crate. A workflow runs it and `cargo audit` each morning. [Release a version](docs/RELEASING.md) has the steps.
-- Do not distribute a build with a known unfixed critical hole. If no matching CEF build exists, stop offering the download and say why.
+- Offer a build with a known unfixed critical hole only as a pre-release for testing, and say so in its notes. This applies to 0.1.0.
 - After each change of CEF, run the checks in the [Level 9 record](docs/LEVEL9.md) again.
 - Installed copies can update themselves, but no update address and key are set yet. Until then nobody who has a copy receives a fix.
 

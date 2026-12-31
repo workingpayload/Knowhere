@@ -1,5 +1,5 @@
-# Checks the code and builds the release files. For a tag such as v0.1.0 they go
-# into a draft release. A person publishes it. See docs/RELEASING.md.
+# Checks the code and builds the release files. For a tag such as v0.1.0 it also
+# publishes them on the Releases page. See docs/RELEASING.md.
 name: Build
 on:
   push:
@@ -122,20 +122,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: docs/releases
+          sparse-checkout: |
+            docs/releases
+            packaging
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: files
-      - name: Draft release
+      - name: Publish
         run: |
           tag=$GITHUB_REF_NAME
           (cd files && sha256sum --check SHA256SUMS.txt)
           # Links to files of the repository do not work on the release page.
           sed "s#](\.\./\.\./#](https://github.com/$GH_REPO/blob/$tag/#g" "docs/releases/${tag#v}.md" > notes.md
-          # A second run replaces its draft, but never a published release.
+          # An engine without security fixes is good for testing only.
+          python3 packaging/engine.py && prerelease=false || prerelease=true
+          # Replaces a draft, but never a published release.
           if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
             gh release delete "$tag" --yes
           fi
-          gh release create "$tag" files/* --draft --verify-tag --title "Knowhere ${tag#v}" --notes-file notes.md
-          gh release view "$tag" --json isDraft,url,assets --jq '"draft: \(.isDraft)", .url, (.assets[] | "\(.digest)  \(.size)  \(.name)")'
+          gh release create "$tag" files/* --prerelease=$prerelease --verify-tag --title "Knowhere ${tag#v}" --notes-file notes.md
+          gh release view "$tag" --json isDraft,isPrerelease,url,assets --jq '"draft: \(.isDraft), pre-release: \(.isPrerelease)", .url, (.assets[] | "\(.digest)  \(.size)  \(.name)")'
