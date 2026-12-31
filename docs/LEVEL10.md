@@ -4,7 +4,7 @@ The desktop checks used the toolchain of [Level 1](LEVEL1.md), and Inno Setup 6.
 
 On 2026-12-31 the browser was named Knowhere. The checks below and the checksum are from after that, unless a line says otherwise. The desktop checks were not repeated with the fixed tools.
 
-**Nothing was published, and nothing may be until the engine is replaced.** [Level 9](LEVEL9.md) explains why.
+**0.1.0 was published on 2027-01-01 as a [pre-release for testing](https://github.com/workingpayload/Knowhere/releases/tag/v0.1.0), although its engine is out of support and has known critical holes.** The owner of the project decided this. [Level 9](LEVEL9.md) describes the risk. A full release still needs a new engine.
 
 ## State of the tasks
 
@@ -12,10 +12,10 @@ On 2026-12-31 the browser was named Knowhere. The checks below and the checksum 
 | --- | --- |
 | Installer and reproducible build workflow | Done. The build workflow runs on GitHub and gives the same installer as the development computer. |
 | Signed updates | Done. Off until an address and a key are set. |
-| Publish files, checksums, components, notices | All are made, and GitHub put them into a draft release for the tag `v0.1.0`. **Not published.** |
+| Publish files, checksums, components, notices | Done. The build workflow published them for the tag `v0.1.0`. The installer was downloaded again without an account and had the checksum below. |
 | Fast security updates of the engine | Check and steps exist. **No update was carried out with them,** and the engine is out of support today. |
 | Linux and macOS | **Not tested and not supported.** No document says otherwise. |
-| Publish documentation, privacy policy, release notes | Written. **Not published.** |
+| Publish documentation, privacy policy, release notes | Done, in the public repository and on the release page. |
 
 | Acceptance criterion | State |
 | --- | --- |

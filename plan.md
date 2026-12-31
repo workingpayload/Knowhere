@@ -150,10 +150,10 @@ knowhere/
 **Depends on:** Level 9.
 - [x] Create Windows installer and reproducible CI build workflow.
 - [x] Implement signed updates with verification and rollback protection.
-- [ ] Publish release artifacts, checksums, dependency inventory and license notices.
+- [x] Publish release artifacts, checksums, dependency inventory and license notices.
 - [ ] Establish rapid CEF/Chromium security update cadence.
 - [ ] Validate Linux and macOS integration separately before advertising support.
-- [ ] Publish user documentation, privacy policy and release notes.
+- [x] Publish user documentation, privacy policy and release notes.
 
 **Acceptance:** Clean-machine installation and upgrade tests pass; signed update verification works; security patch process is operational; release limitations are explicit.
 
@@ -212,5 +212,5 @@ For a solo developer using coding agents, a basic prototype may take 1–2 weeks
 - **Level 7 — Advanced privacy** verified on Windows x64. All five tasks checked. See [checks and limitations](docs/LEVEL7.md).
 - **Level 8 — Performance and reliability** verified on Windows x64. All five tasks checked. See [benchmarks, checks and limitations](docs/LEVEL8.md).
 - **Level 9 — Security hardening** partly accepted on Windows x64. Five of six tasks checked. Two things are open: the bundled CEF 158 is out of support, so the criterion about critical vulnerabilities is not met until the move to CEF 160, and no independent review has taken place. A reporting address is also missing. See [checks and limitations](docs/LEVEL9.md) and [security policy](SECURITY.md).
-- **Level 10 — Production release** partly accepted on Windows x64. Two of six tasks checked: the installer with its reproducible build, and signed updates. GitHub and the development computer build the same installer. An upgrade on a clean machine was not tested. Nothing is published: the engine is out of support. See [checks and limitations](docs/LEVEL10.md) and [the steps of a release](docs/RELEASING.md).
+- **Level 10 — Production release** partly accepted on Windows x64. Four of six tasks checked. Open are the fast engine updates, and Linux and macOS. GitHub and the development computer build the same installer. An upgrade on a clean machine was not tested. 0.1.0 is published as a pre-release for testing only, because the engine is out of support. See [checks and limitations](docs/LEVEL10.md) and [the steps of a release](docs/RELEASING.md).
 - Stopped at the Level 10 acceptance gate.
