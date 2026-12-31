@@ -14,17 +14,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 Push-Location $PSScriptRoot
-$names = 'CEF_PATH', 'CARGO_TARGET_DIR', 'KNOWHERE_UPDATE_URL', 'KNOWHERE_UPDATE_KEY'
+# These would change what the compiler does.
+$unwanted = 'CL', '_CL_', 'LINK', '_LINK_', 'LIBPATH', 'CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS'
+$names = @('CEF_PATH', 'CARGO_TARGET_DIR', 'KNOWHERE_UPDATE_URL', 'KNOWHERE_UPDATE_KEY', 'PATH', 'INCLUDE', 'LIB',
+    'VCINSTALLDIR', 'VSCMD_ARG_TGT_ARCH') + $unwanted
 $old = @{}
 foreach ($name in $names) { $old[$name] = [Environment]::GetEnvironmentVariable($name) }
 function Assert-Success($what) { if ($LASTEXITCODE) { throw "$what failed ($LASTEXITCODE)" } }
 try {
-    if (!(Get-Command cl.exe -ErrorAction SilentlyContinue) -or !(Get-Command rc.exe -ErrorAction SilentlyContinue)) {
-        $finder = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-        $vs = & $finder -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        if (!$vs) { throw 'Install the Visual Studio x64 C++ Build Tools.' }
-        & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
-    }
     $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if (!$iscc) { throw 'Install Inno Setup 6.' }
@@ -33,8 +30,29 @@ try {
     if ([bool]$choice.update_url -ne [bool]$choice.update_key) { throw 'Updates need an address and a key.' }
     $version = (Select-String crates\browser-app\Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"$').Matches[0].Groups[1].Value
 
+    $tools = python packaging\tools.py
+    Assert-Success 'Fetching the build tools'
+    # Nothing else that is installed may get into the build.
+    $env:PATH = "$tools\msvc\bin\Hostx64\x64", "$tools\sdk\bin", "$tools\cmake\bin",
+        (Split-Path (Get-Command cargo).Source), (Split-Path (Get-Command python).Source),
+        "$env:SystemRoot\System32", $env:SystemRoot -join ';'
+    $env:INCLUDE = "$tools\msvc\include", "$tools\sdk\include\ucrt", "$tools\sdk\include\um",
+        "$tools\sdk\include\shared", "$tools\sdk\include\winrt", "$tools\sdk\include\cppwinrt" -join ';'
+    $env:LIB = "$tools\msvc\lib\x64", "$tools\sdk\lib\ucrt", "$tools\sdk\lib\um" -join ';'
+    # With these two, Cargo takes the compiler from the path and does not look for Visual Studio.
+    $env:VCINSTALLDIR = "$tools\msvc\"
+    $env:VSCMD_ARG_TGT_ARCH = 'x64'
+    foreach ($name in $unwanted) { [Environment]::SetEnvironmentVariable($name, $null) }
+
     # Short, because the C++ tools fail with long paths.
     $env:CARGO_TARGET_DIR = "$PSScriptRoot\target\r"
+    # Cargo would keep what other tools have built.
+    $mark = "$env:CARGO_TARGET_DIR\tools.txt"
+    if (!(Test-Path $mark) -or (Get-Content $mark) -ne $tools) {
+        if (Test-Path $env:CARGO_TARGET_DIR) { Remove-Item $env:CARGO_TARGET_DIR -Recurse -Force }
+        New-Item -ItemType Directory $env:CARGO_TARGET_DIR | Out-Null
+        Set-Content $mark $tools
+    }
     $env:CEF_PATH = "$PSScriptRoot\target\cef-sdk"
     # Without a value the compiler does not see them at all.
     $env:KNOWHERE_UPDATE_URL = $choice.update_url

@@ -30,7 +30,9 @@ It prints the public key. Put that into `update_key` in `packaging\release.json`
 
 ## Each release
 
-Needs Rust 1.96.1, the Visual Studio C++ Build Tools, Python and [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.3.
+Needs Rust 1.96.1, Python, [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.3 and, for the checks, the Visual Studio C++ Build Tools.
+
+`release.ps1` does not build with the installed Visual Studio, because every computer has another version of it and the result would differ. `packaging\tools.py` fetches one fixed compiler, Windows SDK, CMake and Ninja from their official addresses, checks them against `packaging\tools.json` and puts them into `target\tools`. That is about 370 MB to download once, and 1 GB on the disk. The licence terms of Microsoft apply to its tools.
 
 1. Raise `version` in `crates\browser-app\Cargo.toml`, run `cargo check -p browser-app`, and write the notes in `docs\releases`.
 2. Run the checks:
@@ -54,7 +56,7 @@ Needs Rust 1.96.1, the Visual Studio C++ Build Tools, Python and [Inno Setup](ht
    powershell -ExecutionPolicy Bypass -File release.ps1
    ```
 
-   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those in the log of the build workflow. The workflow deletes its own files after a day. If only the signature differs, that is expected.
+   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those in the log of the build workflow. They must be the same, unless the files are signed. The workflow deletes its own files after a day.
 4. Test the installer on a new Windows, for example in a virtual machine. Copy the installers and `tests\clean_machine.ps1` there:
 
    ```powershell
@@ -93,6 +95,13 @@ The goals for the time to a fix are in [SECURITY.md](../SECURITY.md).
 5. When CEF starts a new long-term branch, add its last day to `packaging\engine.json`.
 
 If there is no matching `cef` crate, stop offering the download and say why.
+
+## Security updates of the build tools
+
+Parts of the C++ runtime end up in the browser, so a fixed compiler also needs updates. Nothing checks for them. Look before each release:
+
+1. The list that <https://aka.ms/vs/17/release/channel> points to names the packages `Microsoft.VC.14.44.17.14.*` with their addresses and checksums. The Windows SDK is on nuget.org as `Microsoft.Windows.SDK.CPP` and `Microsoft.Windows.SDK.CPP.x64`, CMake and Ninja are on pypi.org.
+2. Change the entries in `packaging\tools.json`. The next build fetches the new files and starts from scratch. Older folders in `target\tools` can be deleted.
 
 ## Test install, update and removal
 
