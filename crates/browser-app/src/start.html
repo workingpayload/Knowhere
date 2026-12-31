@@ -1,0 +1,33 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>New tab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 38%,#1c3038,transparent 56%),#10161e;color:#f1f7fa;font:16px 'Segoe UI',sans-serif}
+main{padding:30px 20px 10vh}
+svg{width:94px;filter:drop-shadow(0 6px 18px #5be2cb21)}
+h1{margin:22px 0 10px;font-size:clamp(32px,4vw,54px);font-weight:600;letter-spacing:-.04em}
+p{color:#b4c6ce;line-height:1.6;margin:0}
+aside{margin-top:42px;color:#90a8b3;font-size:14px}
+kbd{background:#25343d;border:1px solid #3e535c;border-radius:6px;padding:4px 9px;color:#cfe1e8;font:inherit}
+@media (prefers-color-scheme:light){
+body{background:radial-gradient(ellipse at 50% 38%,#d3ebe8,transparent 56%),#f8fafc;color:#16212b}
+p{color:#43525f}aside{color:#54636f}
+kbd{background:#fff;border-color:#b4c2cd;color:#16212b}
+svg path:nth-of-type(2){fill:#0f8f79}svg path:nth-of-type(3){fill:#4d7688}svg circle:last-of-type{fill:#f8fafc}
+}
+</style>
+<main>
+<svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
+<circle cx="50" cy="50" r="44" stroke="#4c807f" stroke-width="2"/>
+<path d="M50 1v12m0 74v12M1 50h12m74 0h12" stroke="#9baeb8" stroke-width="3"/>
+<path d="M75 22L60 60 40 40Z" fill="#6ee9cc"/><path d="M25 78L40 40 60 60Z" fill="#779fae"/>
+<circle cx="50" cy="50" r="5" fill="#122029"/>
+</svg>
+<h1>Where to next?</h1>
+<p>Search or enter a web address in the bar above.</p>
+<aside><kbd>Ctrl</kbd> + <kbd>L</kbd> &nbsp; Focus address bar</aside>
+</main></html>

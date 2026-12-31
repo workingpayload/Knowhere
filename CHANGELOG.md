@@ -1,0 +1,35 @@
+# Changelog
+
+## Unreleased
+
+- Established the Level 1 Rust workspace and single-page command/event model. Added tested address parsing, configurable in-memory search and home targets, navigation controls and page state transitions.
+- Added a local JavaScript and CSS layout fixture for the pending CEF proof. Only script syntax has passed verification.
+- Added bounded preference file I/O and verified replacement across a writer process exit. Fixed search fallback for malformed addresses containing spaces and verified custom home commands.
+- Verified the isolated Windows Rust CEF rendering probe with sandboxed renderers, local CSS and JavaScript, HTTPS and normal shutdown.
+- Added the single-window CEF Views browser, dark native toolbar, offline start page, navigation and connection indicators, validated JSON preferences and Windows launcher. Verified Level 1 on Windows x64.
+- Added tabs with independent navigation, favicons, loading state, shortcuts and recently closed tabs. Added session restore with crash recovery, memory-only private tabs and gesture-only popups that open as tabs without opener access. Regular cookies and site storage now persist on disk between runs. Verified Level 2 on Windows x64.
+- Added an ad blocker based on adblock-rust and EasyList, with network, cosmetic and scriptlet rules, custom rules, per-site and global switches, a shield menu with real counts, and list updates that keep the last working list. The browser now contacts easylist.to. Verified Level 3 on Windows x64.
+- Added tracker blocking with EasyPrivacy, third-party cookie blocking, HTTPS-first navigation that asks before using HTTP, a request inspector, per-site switches and deletion of browsing data. Verified Level 4 on Windows x64.
+- Added history, bookmarks with import and export, local address suggestions, downloads, find in page, zoom, printing, search engine choice and deletion of history and the download list. Verified Level 5 on Windows x64.
+- Chromium's own lists of visited sites and downloads are now deleted when the browser closes. "Everything, then close" now also deletes site choices.
+- Fixed a blank page and ignored keyboard when the browser started behind another window.
+- Fixed "Everything, then close" ending with code 6 once Chromium had downloaded its password word list.
+- Security: closed a certificate warning bypass that existed since Level 1. Typing Chromium's hidden phrase on the warning loaded the page.
+- Failed pages are no longer retried automatically.
+- Added vertical tabs, pinned tabs, tab groups, split screen, light and dark themes, a command palette, searchable settings, a list of site settings and a privacy report with locally measured counts. The whole window can be used with the keyboard. Verified Level 6 on Windows x64.
+- Fixed pages of hidden tabs being exposed to screen readers.
+- Added permission questions with defaults and answers per site, WebRTC and secure DNS choices, a switch that blocks reading canvases and 3D graphics, and separate profiles. Verified Level 7 on Windows x64.
+- WebRTC now shows websites only the address they see anyway, and motion sensors and the list of installed fonts are blocked. All three can be changed in Settings.
+- Added pausing of tabs in the background, optional unloading after an hour, a list of memory and processor use, and notices for pages that crash or hang. Tabs in use are left alone. Verified Level 8 on Windows x64.
+- The window now shows about 40% sooner, the first page about 20% sooner, and requests take about 20% less processor time.
+- Fixed pages that could load without cosmetic rules and scriptlets while the browser started. Blocking of requests was not affected.
+- Security: Chromium stored form entries of regular tabs in clear text. This is off now, and entries from earlier versions are deleted at the next start.
+- Security: more risky file types are asked about before saving, long names can no longer hide a program, and answers count only half a second after a question appears.
+- Security: long addresses and titles can no longer hide or reverse the site name. "View source" was removed, because it wrote pages to a temporary file.
+- Fixed the notice about a finished download cancelling another download that was waiting for an answer.
+- Added a threat model, a security update policy and security tests. Level 9 is not fully accepted: the bundled Chromium 158 is out of support, and no independent review has taken place.
+- Added an installer for the current Windows user, with a licence, notices, a list of components and checksums. Two builds from different folders give the same installer, byte for byte.
+- Added signed updates that ask before downloading and installing, and refuse older versions. They are off until an address and a key are set.
+- Added a daily check of the engine for missing security fixes, build workflows, a privacy policy and release notes. The workflows have not run yet.
+- The project is now under the Mozilla Public License 2.0. Nothing is published: Chromium 158 is out of support.
+- The browser is now called Knowhere. The first start moves existing profiles from the old folder, `PrivacyBrowser`, to `Knowhere`.

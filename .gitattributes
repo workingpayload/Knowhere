@@ -1,0 +1,2 @@
+# The checksums of a release depend on the exact bytes, so git must not change line ends.
+* -text

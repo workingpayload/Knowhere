@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CEF probe pending</title>
+<style>
+  body { font: 1.25rem system-ui; color: #eee; background: #17212b; }
+  #sample { display: grid; grid-template-columns: 80px 120px; gap: 8px; }
+  #sample span { height: 48px; background: #64dfb5; }
+</style>
+<h1>CEF rendering probe</h1>
+<div id="sample" aria-hidden="true"><span></span><span></span></div>
+<p id="result" role="status">Waiting for JavaScript and layout.</p>
+<p><a href="https://example.com/" rel="noreferrer">Test HTTPS navigation to example.com</a></p>
+<script>
+  requestAnimationFrame(() => {
+    const [first, second] = Array.from(
+      document.querySelectorAll("#sample span"), el => el.getBoundingClientRect()
+    );
+    const passed = first.width === 80 && second.width === 120 &&
+      first.height === 48 && second.height === 48 &&
+      first.top === second.top && second.left - first.right === 8;
+    document.title = passed ? "CEF probe passed" : "CEF probe failed";
+    document.getElementById("result").textContent = passed
+      ? "JavaScript ran and CSS layout matched."
+      : "JavaScript ran but CSS layout differed.";
+  });
+</script>
+</html>

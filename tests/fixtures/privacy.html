@@ -1,0 +1,241 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Privacy fixture</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px "Segoe UI", sans-serif; }
+  span.probe { position: absolute; left: -9999px; font-size: 72px; }
+</style>
+<h1>Privacy fixture</h1>
+<p id="state">Running</p>
+<p>
+  <button id="location">Ask for location</button>
+  <button id="camera">Ask for camera</button>
+  <button id="microphone">Ask for microphone</button>
+  <button id="both">Ask for camera and microphone</button>
+  <button id="notifications">Ask for notifications</button>
+  <button id="clipboard">Ask for clipboard</button>
+  <button id="fonts">Ask for fonts</button>
+  <button id="midi">Ask for MIDI</button>
+  <button id="network">Ask for local network</button>
+  <button id="screen">Ask for screen</button>
+</p>
+<p id="answer">No answer</p>
+<pre id="out"></pre>
+<script>
+"use strict";
+// What a page can learn about this computer. The server keeps each result, so
+// that runs with other settings, sites and restarts can be compared.
+const params = new URLSearchParams(location.search);
+// With &quiet the page only has its buttons and measures nothing.
+const quiet = params.has("quiet");
+const hash = async bytes => {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].slice(0, 6).map(b => b.toString(16).padStart(2, "0")).join("");
+};
+const attempt = async f => {
+  try { return await f(); } catch (e) { return "error: " + e.name; }
+};
+const within = (ms, promise) =>
+  Promise.race([promise, new Promise(done => setTimeout(() => done("no answer"), ms))]);
+
+function draw(canvas) {
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#f60";
+  c.fillRect(100, 1, 62, 20);
+  c.fillStyle = "#069";
+  c.font = "15px Arial";
+  c.fillText("Fingerprint \u{1F600} 1.0", 2, 15);
+  c.fillStyle = "rgba(102,204,0,0.7)";
+  c.arc(50, 30, 20, 0, 7);
+  c.fill();
+  return c.getImageData(0, 0, canvas.width, canvas.height).data;
+}
+const canvas = () => {
+  const c = document.createElement("canvas");
+  c.width = 240; c.height = 60;
+  return c;
+};
+/// Pages that edit images read back what they drew.
+function exact() {
+  const c = canvas(), g = c.getContext("2d");
+  g.fillStyle = "rgb(10,20,30)";
+  g.fillRect(0, 0, 240, 60);
+  const data = g.getImageData(0, 0, 240, 60).data;
+  let wrong = 0;
+  for (let i = 0; i < data.length; i += 4)
+    if (data[i] !== 10 || data[i + 1] !== 20 || data[i + 2] !== 30 || data[i + 3] !== 255) wrong++;
+  return wrong;
+}
+async function webgl(kind) {
+  const c = canvas(), gl = c.getContext(kind, { preserveDrawingBuffer: true });
+  if (!gl) return "unavailable";
+  const names = gl.getExtension("WEBGL_debug_renderer_info");
+  gl.clearColor(0.2, 0.4, 0.6, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const pixels = new Uint8Array(240 * 60 * 4);
+  gl.readPixels(0, 0, 240, 60, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  return {
+    vendor: names && gl.getParameter(names.UNMASKED_VENDOR_WEBGL),
+    renderer: names && gl.getParameter(names.UNMASKED_RENDERER_WEBGL),
+    texture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    extensions: gl.getSupportedExtensions().length,
+    pixels: await hash(pixels),
+  };
+}
+async function audio() {
+  const context = new OfflineAudioContext(1, 5000, 44100);
+  const tone = context.createOscillator(), press = context.createDynamicsCompressor();
+  tone.type = "triangle";
+  tone.frequency.value = 10000;
+  tone.connect(press);
+  press.connect(context.destination);
+  tone.start(0);
+  const buffer = await context.startRendering();
+  return hash(buffer.getChannelData(0).slice().buffer);
+}
+function installed() {
+  const names = ["Arial", "Calibri", "Cambria", "Candara", "Consolas", "Corbel", "Georgia",
+    "Impact", "Segoe UI Emoji", "Bahnschrift", "Leelawadee UI", "MS Gothic", "Aptos",
+    "Cascadia Code", "Fira Code", "Roboto", "Helvetica Neue", "Ubuntu"];
+  const width = family => {
+    const s = document.createElement("span");
+    s.className = "probe";
+    s.style.fontFamily = family;
+    s.textContent = "mmmmmmmmmmlli";
+    document.body.append(s);
+    const w = s.offsetWidth;
+    s.remove();
+    return w;
+  };
+  const base = width("monospace");
+  return names.filter(n => width(`"${n}", monospace`) !== base);
+}
+const aboutNavigator = () => ({
+  agent: navigator.userAgent,
+  languages: navigator.languages.join(","),
+  cores: navigator.hardwareConcurrency,
+  memory: navigator.deviceMemory,
+  platform: navigator.platform,
+  zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
+/// A worker must tell the same as the page, or the difference is a mark itself.
+function worker() {
+  const code = `const aboutNavigator=${aboutNavigator};const draw=${draw};const hash=${hash};
+    (async()=>{let canvas;try{canvas=await hash(draw(new OffscreenCanvas(240,60)))}catch(e){canvas="error: "+e.name}
+    postMessage({...aboutNavigator(),canvas})})()`;
+  return new Promise((done, fail) => {
+    const w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    w.onmessage = e => { done(e.data); w.terminate(); };
+    w.onerror = () => fail(new Error("worker"));
+  });
+}
+/// Every address that WebRTC would tell a site.
+async function candidates() {
+  const stun = params.get("stun") || `${location.hostname}:${+location.port + 1}`;
+  const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:" + stun }] });
+  const found = [];
+  const finished = new Promise(done => {
+    peer.onicecandidate = e => {
+      if (!e.candidate) return done();
+      const c = e.candidate;
+      if (c.candidate) found.push(`${c.type} ${c.protocol} ${c.address} related ${c.relatedAddress || "-"}`);
+    };
+  });
+  peer.createDataChannel("x");
+  await peer.setLocalDescription();
+  await within(6000, finished);
+  peer.close();
+  return [...new Set(found)].sort();
+}
+/// Whether two ends in this page can still talk, as calls between tabs do.
+async function call() {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+  a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+  b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+  const channel = a.createDataChannel("x");
+  const open = new Promise(done => { channel.onopen = () => done("connected"); });
+  await a.setLocalDescription();
+  await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription();
+  await a.setRemoteDescription(b.localDescription);
+  const result = await within(6000, open);
+  a.close(); b.close();
+  return result;
+}
+async function permissions() {
+  const result = {};
+  for (const name of ["geolocation", "camera", "microphone", "notifications", "clipboard-read",
+    "local-fonts", "midi", "idle-detection", "accelerometer", "window-management",
+    "local-network-access", "screen-wake-lock", "storage-access"])
+    result[name] = await attempt(async () => (await navigator.permissions.query({ name })).state);
+  return result;
+}
+async function hints() {
+  const h = await navigator.userAgentData.getHighEntropyValues(
+    ["architecture", "bitness", "model", "platformVersion", "fullVersionList"]);
+  return { platform: h.platformVersion, architecture: h.architecture + h.bitness, model: h.model,
+    full: h.fullVersionList.map(b => b.brand + " " + b.version).join(", ") };
+}
+
+const show = (id, text) => { document.getElementById(id).textContent = text; };
+if (!quiet) (async () => {
+  const result = {
+    label: params.get("label") || "",
+    origin: location.origin,
+    canvas: await attempt(async () => hash(draw(canvas()))),
+    canvasAgain: await attempt(async () => hash(draw(canvas()))),
+    canvasUrl: await attempt(async () => {
+      const c = canvas();
+      draw(c);
+      return hash(new TextEncoder().encode(c.toDataURL()));
+    }),
+    canvasWrongPixels: await attempt(exact),
+    webgl: await attempt(() => webgl("webgl")),
+    webgl2: await attempt(() => webgl("webgl2")),
+    webgpu: await attempt(async () => {
+      if (!navigator.gpu) return "unavailable";
+      const adapter = await within(3000, navigator.gpu.requestAdapter());
+      return adapter && adapter.info ? `${adapter.info.vendor} ${adapter.info.architecture}` : "no adapter";
+    }),
+    audio: await attempt(audio),
+    fonts: await attempt(installed),
+    navigator: aboutNavigator(),
+    worker: await attempt(worker),
+    hints: await attempt(hints),
+    screen: `${screen.width}x${screen.height} dpr ${devicePixelRatio} depth ${screen.colorDepth}`,
+    webrtc: await attempt(candidates),
+    call: await attempt(call),
+    permissions: await permissions(),
+  };
+  const reply = await fetch("/report", { method: "POST", body: JSON.stringify(result) });
+  result.headers = await reply.json();
+  show("out", JSON.stringify(result, null, 1));
+  show("state", "Finished");
+})();
+
+const stop = stream => { stream.getTracks().forEach(t => t.stop()); return "allowed"; };
+const media = constraints => async () => stop(await navigator.mediaDevices.getUserMedia(constraints));
+const asks = {
+  location: () => new Promise(done => navigator.geolocation.getCurrentPosition(
+    () => done("allowed"), e => done(e.code === 1 ? "denied" : "allowed, no position"))),
+  camera: media({ video: true }),
+  microphone: media({ audio: true }),
+  both: media({ audio: true, video: true }),
+  notifications: () => Notification.requestPermission(),
+  clipboard: async () => { await navigator.clipboard.readText(); return "allowed"; },
+  fonts: async () => `allowed, ${(await queryLocalFonts()).length > 0 ? "listed" : "empty"}`,
+  midi: async () => { await navigator.requestMIDIAccess({ sysex: true }); return "allowed"; },
+  // Asks only on port 18562, which a test build treats as the internet.
+  network: async () =>
+    "allowed, " + await (await fetch("http://127.0.0.1:18560/near")).text(),
+  screen: async () => stop(await navigator.mediaDevices.getDisplayMedia()),
+};
+for (const [id, ask] of Object.entries(asks))
+  document.getElementById(id).onclick = async () => {
+    show("answer", `${id}: waiting`);
+    const answer = await attempt(ask);
+    show("answer", `${id}: ${answer}`);
+    fetch("/answer", { method: "POST", body: `${id}: ${answer}` });
+  };
+</script>

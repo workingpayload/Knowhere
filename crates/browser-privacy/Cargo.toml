@@ -1,0 +1,12 @@
+[package]
+name = "browser-privacy"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+adblock = { version = "=0.14.0", default-features = false, features = ["css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+browser-core = { path = "../browser-core" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"

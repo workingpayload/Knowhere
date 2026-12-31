@@ -1,0 +1,24 @@
+# Fails, and so sends a mail, when Chromium or a package needs an update.
+name: Engine
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Chromium
+        run: python3 packaging/engine.py
+      - name: Packages
+        if: ${{ !cancelled() }}
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+          cargo audit --file tools/cef-probe/Cargo.lock
