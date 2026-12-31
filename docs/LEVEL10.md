@@ -1,8 +1,8 @@
 # Level 10 verification, Windows x64, 2026-12-30
 
-Same toolchain as [Level 1](LEVEL1.md), and Inno Setup 6.7.3. Format, clippy with warnings denied and the workspace tests pass with the locked dependencies. `cargo audit` reports no known vulnerability in either lockfile. No package from outside was added.
+The desktop checks used the toolchain of [Level 1](LEVEL1.md), and Inno Setup 6.7.3. Since 2026-12-31 releases are built with the fixed tools described in [Release a version](RELEASING.md). Format, clippy with warnings denied and the workspace tests pass with the locked dependencies. `cargo audit` reports no known vulnerability in either lockfile. No package from outside was added.
 
-On 2026-12-31 the browser was named Knowhere. The checks below and the checksum are from after that, unless a line says otherwise.
+On 2026-12-31 the browser was named Knowhere. The checks below and the checksum are from after that, unless a line says otherwise. The desktop checks were not repeated with the fixed tools.
 
 **Nothing was published, and nothing may be until the engine is replaced.** [Level 9](LEVEL9.md) explains why.
 
@@ -10,7 +10,7 @@ On 2026-12-31 the browser was named Knowhere. The checks below and the checksum 
 
 | Task | State |
 | --- | --- |
-| Installer and reproducible build workflow | The installer works and the build is reproducible. The workflow is written but **had not run** when this was recorded, because there was no repository. |
+| Installer and reproducible build workflow | Done. The build workflow runs on GitHub and gives the same installer as the development computer. |
 | Signed updates | Done. Off until an address and a key are set. |
 | Publish files, checksums, components, notices | All are made. **Not published.** |
 | Fast security updates of the engine | Check and steps exist. **No update was carried out with them,** and the engine is out of support today. |
@@ -19,7 +19,7 @@ On 2026-12-31 the browser was named Knowhere. The checks below and the checksum 
 
 | Acceptance criterion | State |
 | --- | --- |
-| Installation and upgrade on a clean machine | **Open.** Passed on the development computer only. |
+| Installation and upgrade on a clean machine | **Open.** On a fresh Windows at GitHub, installing, starting and removing passed. An upgrade was tested on the development computer only. |
 | Signed update verification | Met |
 | Security patch process operational | **Open** |
 | Release limitations explicit | Met, in the [release notes](releases/0.1.0.md) |
@@ -37,8 +37,8 @@ python tests\install.py target\bench\setups target\bench\install.key
 
 ## Release build
 
-- The source was built in two different folders on the same computer. All 238 program files, the installer, the list of components and the checksums were identical. This was compared before the browser was named and not repeated since. A build on another computer was not compared.
-- SHA-256 of the installer: `14008fc9c3493141b96e4b8d0e8797882bdc1cc79768db7f59c23290441e4767`, 148 MB.
+- The development computer and [GitHub](https://github.com/workingpayload/Knowhere/actions/runs/53007807046) built commit `b2b8cce`. The installer, the list of components and the notices were identical, byte for byte. Two causes of differences were removed before: each computer had its own version of the compiler and the Windows SDK, and the installer stored file times in the local time zone.
+- SHA-256 of the installer: `18e81ea937040dd9aa8d47a87087d198302540684febb04354a52678129902e3`, 148 MB. It is not signed, and signing changes it.
 - The program needs no Visual C++ runtime.
 - The list of components names 89 packages and CEF.
 
@@ -48,7 +48,7 @@ python tests\install.py target\bench\setups target\bench\install.key
 | --- | --- | --- |
 | `update.py` | 21 of 21 | Offers, refusals and the start of an installer, in a debug build with a stand-in for the installer |
 | `install.py` | 22 of 22 | Release builds 0.1.0 and 0.2.0 with the real installer |
-| `clean_machine.ps1` | 13 of 13 | Install, start, update, refuse the older version, remove. Run here in a test folder, so it proves the script and not a clean machine. |
+| `clean_machine.ps1` | 13 of 13 | Install, start, update, refuse the older version, remove. Run here in a test folder, so it proves the script and not a clean machine. At GitHub 7 of 7, without the update and the older version. That Windows already had the Visual C++ runtime. |
 | `security.py` | 51 of 51 | As in Level 9 |
 | `recovery.py` | 29 of 29 | As in Level 8 |
 | `suspension.py` | 42 of 42 | As in Level 8 |
@@ -77,6 +77,8 @@ The browser moves the data of the old name `PrivacyBrowser` to `Knowhere` at its
 
 ## Limitations
 
+- The fixed build tools get no updates by themselves. [Release a version](RELEASING.md) shows how to replace them.
+- The daily engine check and the build attestation have not run on GitHub yet.
 - The installer is not signed for Windows. The step for it exists but was never tried.
 - The windows of the installer were not checked by eye. All tests ran it without questions.
 - If the private key is lost or stolen, installed copies cannot be given a new one except by an update signed with the old key.

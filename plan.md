@@ -148,7 +148,7 @@ knowhere/
 
 ### Level 10 — Production release
 **Depends on:** Level 9.
-- [ ] Create Windows installer and reproducible CI build workflow.
+- [x] Create Windows installer and reproducible CI build workflow.
 - [x] Implement signed updates with verification and rollback protection.
 - [ ] Publish release artifacts, checksums, dependency inventory and license notices.
 - [ ] Establish rapid CEF/Chromium security update cadence.
@@ -212,5 +212,5 @@ For a solo developer using coding agents, a basic prototype may take 1–2 weeks
 - **Level 7 — Advanced privacy** verified on Windows x64. All five tasks checked. See [checks and limitations](docs/LEVEL7.md).
 - **Level 8 — Performance and reliability** verified on Windows x64. All five tasks checked. See [benchmarks, checks and limitations](docs/LEVEL8.md).
 - **Level 9 — Security hardening** partly accepted on Windows x64. Five of six tasks checked. Two things are open: the bundled CEF 158 is out of support, so the criterion about critical vulnerabilities is not met until the move to CEF 160, and no independent review has taken place. A reporting address is also missing. See [checks and limitations](docs/LEVEL9.md) and [security policy](SECURITY.md).
-- **Level 10 — Production release** partly accepted on Windows x64. One of six tasks checked: signed updates. The installer works and builds are reproducible, but the workflows had not run and no clean machine was tested, because there was no repository. Nothing is published: the engine is out of support. See [checks and limitations](docs/LEVEL10.md) and [the steps of a release](docs/RELEASING.md).
+- **Level 10 — Production release** partly accepted on Windows x64. Two of six tasks checked: the installer with its reproducible build, and signed updates. GitHub and the development computer build the same installer. An upgrade on a clean machine was not tested. Nothing is published: the engine is out of support. See [checks and limitations](docs/LEVEL10.md) and [the steps of a release](docs/RELEASING.md).
 - Stopped at the Level 10 acceptance gate.

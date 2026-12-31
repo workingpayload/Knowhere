@@ -28,8 +28,8 @@
 - Security: long addresses and titles can no longer hide or reverse the site name. "View source" was removed, because it wrote pages to a temporary file.
 - Fixed the notice about a finished download cancelling another download that was waiting for an answer.
 - Added a threat model, a security update policy and security tests. Level 9 is not fully accepted: the bundled Chromium 158 is out of support, and no independent review has taken place.
-- Added an installer for the current Windows user, with a licence, notices, a list of components and checksums. Two builds from different folders give the same installer, byte for byte.
+- Added an installer for the current Windows user, with a licence, notices, a list of components and checksums. Builds on different computers give the same installer, byte for byte.
 - Added signed updates that ask before downloading and installing, and refuse older versions. They are off until an address and a key are set.
-- Added a daily check of the engine for missing security fixes, build workflows, a privacy policy and release notes. The workflows have not run yet.
+- Added a daily check of the engine for missing security fixes, build workflows, a privacy policy and release notes. The build workflow runs on GitHub. The daily check has not run there yet.
 - The project is now under the Mozilla Public License 2.0. Nothing is published: Chromium 158 is out of support.
 - The browser is now called Knowhere. The first start moves existing profiles from the old folder, `PrivacyBrowser`, to `Knowhere`.
