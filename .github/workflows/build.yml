@@ -1,5 +1,5 @@
-# Checks the code and builds an unpublished release. Publishing is done by hand,
-# because the key for updates is not on this server. See docs/RELEASING.md.
+# Checks the code and builds the release files. For a tag such as v0.1.0 they go
+# into a draft release. A person publishes it. See docs/RELEASING.md.
 name: Build
 on:
   push:
@@ -19,6 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Tag and version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $found = (Select-String crates\browser-app\Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          if ($version -ne $found) { throw "The tag says $version, but the browser is $found." }
+          if (!(Test-Path "docs\releases\$version.md")) { throw "docs\releases\$version.md is missing." }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -101,3 +108,34 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: files/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+      - name: Draft release
+        run: |
+          tag=$GITHUB_REF_NAME
+          (cd files && sha256sum --check SHA256SUMS.txt)
+          # Links to files of the repository do not work on the release page.
+          sed "s#](\.\./\.\./#](https://github.com/$GH_REPO/blob/$tag/#g" "docs/releases/${tag#v}.md" > notes.md
+          # A second run replaces its draft, but never a published release.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" files/* --draft --verify-tag --title "Knowhere ${tag#v}" --notes-file notes.md
+          gh release view "$tag" --json isDraft,url,assets --jq '"draft: \(.isDraft)", .url, (.assets[] | "\(.digest)  \(.size)  \(.name)")'

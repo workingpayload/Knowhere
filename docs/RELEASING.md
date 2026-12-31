@@ -1,6 +1,6 @@
 # Release a version
 
-The scripts here publish nothing. Uploading is always done by a person.
+Nothing here publishes by itself. For a version tag, the build workflow puts the installer into a draft on the [Releases page](https://github.com/workingpayload/Knowhere/releases), and a person publishes it. Only people with write access see a draft.
 
 ## Before the first release
 
@@ -56,7 +56,7 @@ Needs Rust 1.96.1, Python, [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.3
    powershell -ExecutionPolicy Bypass -File release.ps1
    ```
 
-   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those in the log of the build workflow. They must be the same, unless the files are signed. The workflow deletes its own files after a day.
+   `target\release-files` then holds the installer, the list of components, the licence notices and the checksums. Compare the checksums with those in the log of the build workflow. They must be the same, unless the files are signed.
 4. Test the installer on a new Windows, for example in a virtual machine. Copy the installers and `tests\clean_machine.ps1` there:
 
    ```powershell
@@ -69,8 +69,17 @@ Needs Rust 1.96.1, Python, [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.3
    cargo run --locked -p browser-update --example release_key -- sign E:\knowhere.key 0.2.0 target\release-files\Knowhere-0.2.0-x64-setup.exe 30 update.txt
    ```
 
-6. Upload the installer first and `update.txt` last.
-7. Sign a new `update.txt` for the same version before the 30 days are over. Otherwise browsers report that the server is out of date.
+6. Tag the commit that was tested, with `v` and the version:
+
+   ```powershell
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+   The build workflow builds and tests it again, which takes about half an hour, and then makes the draft with the installer, the list of components, the licence notices, the checksums and the notes from `docs\releases`. It stops if the tag and the version differ or the notes are missing. If the files are signed for Windows, replace those in the draft with yours.
+7. Compare the checksums in the draft with yours, read the notes, and press **Publish release**.
+8. Upload the installer to the address for updates first, and `update.txt` last.
+9. Sign a new `update.txt` for the same version before the 30 days are over. Otherwise browsers report that the server is out of date.
 
 **A bad version cannot be taken back.** Installed copies refuse older versions. Publish a repaired one with a higher number.
 
