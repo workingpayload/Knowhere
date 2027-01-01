@@ -1,12 +1,13 @@
 use super::{
     browse, checkpoint,
     commands::*,
-    context, data, destination, downloads, engine, find, hang, keys, library, pages, palette,
-    panel, shield, sleep, state, suggest, tabbar,
-    theme::{self, Fit, Role},
-    update, upgrade,
+    context, data, destination, downloads, engine, find, glass, hang, keys, library, menus, pages,
+    palette, panel, shield, sleep, state, suggest, system, tabbar,
+    theme::{self, Role},
+    toolbar, update, upgrade,
 };
 use browser_core::{Action, Destination, GROUP_COLORS, GroupId, Security, TabId, WebAddress};
+use browser_glass::Icon;
 use browser_privacy::{DNS_SERVERS, Feature, List, Permission};
 use cef::*;
 use std::{
@@ -43,7 +44,7 @@ pub fn client() -> Size {
 
 /// The width of the tabs at the side.
 pub fn column_width() -> i32 {
-    if client().width < 900 { 160 } else { 230 }
+    if client().width < 900 { 184 } else { 244 }
 }
 
 pub fn viewport() -> Option<BrowserView> {
@@ -185,7 +186,7 @@ fn run(cmd: Cmd) {
             WAITING.with_borrow_mut(|p| p.counts = false);
             browse::counted();
             panel::requested();
-            return refresh_shield();
+            return toolbar::show_shield();
         }
         Cmd::Slow(tab, id) => {
             if state(|s| s.tabs.get(tab).is_some_and(|t| t.page.loading))
@@ -196,7 +197,7 @@ fn run(cmd: Cmd) {
             return;
         }
         Cmd::Tell(tab, text) => return panel::tell(tab, text.into(), None),
-        Cmd::Shield => return refresh_shield(),
+        Cmd::Shield => return toolbar::show_shield(),
         Cmd::Call(call) => {
             let f = call.lock().unwrap_or_else(PoisonError::into_inner).take();
             if let Some(f) = f {
@@ -238,11 +239,14 @@ fn run(cmd: Cmd) {
             }
         }
         Cmd::Themed => {
+            // What shows for a moment when the window grows.
+            w.set_background_color(theme::color(Role::Bar));
+            system::icon(&w);
             tabbar::forget();
             refresh_tabs(&w);
             refresh(&w, false);
-            suggest::paint();
-            palette::paint();
+            browse::paint();
+            glass::touch();
         }
         Cmd::Focused(tab) => {
             if state(|s| s.tabs.partner()) == Some(tab) {
@@ -386,7 +390,7 @@ fn button(w: &Window, id: i32) {
                     shield::toggle_all(tab, Feature::ALL[(id - ALL) as usize]);
                 }
             }
-            return refresh_shield();
+            return toolbar::show_shield();
         }
         WEBRTC..=238 => {
             let choice = WEBRTC_CHOICES[(id - WEBRTC) as usize].0;
@@ -423,7 +427,7 @@ fn button(w: &Window, id: i32) {
         RELOAD_RULES => return shield::reload_rules(),
         EDIT => {
             if !edit_rules() {
-                status(w, "Cannot open", Role::Error);
+                toolbar::show_status(w, "Cannot open", Role::Error, Icon::Warning);
             }
             return;
         }
@@ -518,6 +522,8 @@ fn button(w: &Window, id: i32) {
             library::save_preferences();
             refresh_tabs(w);
             pages::arrange(w);
+            let open: Vec<_> = state(|s| s.views.keys().copied().collect());
+            open.into_iter().for_each(engine::align_start);
             return tabbar::reveal(w);
         }
         THEME..=183 => return theme::choose(w, (id - THEME) as usize),
@@ -590,7 +596,7 @@ pub fn split(w: &Window, with: Option<TabId>) {
         })
     });
     let Some(other) = other else {
-        return status(w, "Tab limit", Role::Warning);
+        return toolbar::show_status(w, "Tab limit", Role::Warning, Icon::Warning);
     };
     state(|s| s.tabs.split_with(other));
     checkpoint();
@@ -627,7 +633,7 @@ pub fn open(w: &Window, dest: Destination, private: bool, opener: Option<TabId>,
         Some(id)
     });
     let Some(id) = created else {
-        return status(w, "Tab limit", Role::Warning);
+        return toolbar::show_status(w, "Tab limit", Role::Warning, Icon::Warning);
     };
     checkpoint();
     if activate {
@@ -647,7 +653,7 @@ fn ensure_view(w: &Window, id: TabId) -> Option<BrowserView> {
     let (dest, private) = state(|s| s.tabs.get(id).map(|t| (t.destination.clone(), t.private)))?;
     let mut context = context(private)?;
     let web = matches!(dest, Destination::Web(_));
-    let url = shield::opened(id, private, destination(&dest), web);
+    let url = shield::opened(id, private, destination(&dest, private), web);
     let view = browser_view_create(
         Some(&mut engine::Callbacks::new(id, private)),
         Some(&CefString::from(url.as_str())),
@@ -659,6 +665,10 @@ fn ensure_view(w: &Window, id: TabId) -> Option<BrowserView> {
     view.set_prefer_accelerators(1);
     state(|s| s.views.insert(id, view.clone()));
     pages::add(w, id, &view)?;
+    if !web {
+        // Without a page it is white. `engine::reveal` shows it.
+        view.set_visible(0);
+    }
     Some(view)
 }
 
@@ -885,7 +895,7 @@ fn submenu(model: &MenuModel, id: i32, text: &str) -> Option<MenuModel> {
 }
 
 fn menu(w: &Window) {
-    let Some(mut model) = menu_model_create(Some(&mut Menu::new())) else {
+    let Some(mut model) = menus::model() else {
         return;
     };
     let commands = |ids: &[i32]| ids.iter().for_each(|id| item(&model, *id, &name(*id)));
@@ -957,11 +967,11 @@ fn menu(w: &Window) {
         joins.iter().map(|g| g.id).collect(),
         tabs.iter().map(|t| t.0).collect(),
     ));
-    popup(w, MENU, &mut model);
+    menus::open(w, MENU, &mut model);
 }
 
 fn more_menu(w: &Window) {
-    let Some(mut model) = menu_model_create(Some(&mut Menu::new())) else {
+    let Some(mut model) = menus::model() else {
         return;
     };
     item(&model, PALETTE, "All commands...");
@@ -1009,40 +1019,14 @@ fn more_menu(w: &Window) {
     if update::supported() {
         item(&model, VERSION, &name(VERSION));
     }
-    popup(w, MORE, &mut model);
-}
-
-/// The menu button counts running downloads.
-pub fn show_running(w: &Window) {
-    let Some(b) = label(w, MORE) else { return };
-    let (text, name) = match downloads::running() {
-        0 => ("\u{2261}".into(), "Menu".into()),
-        n => (
-            format!("\u{2193}{n}"),
-            format!("Menu, downloads running: {n}"),
-        ),
-    };
-    b.set_text(Some(&CefString::from(text.as_str())));
-    b.set_tooltip_text(Some(&CefString::from(name.as_str())));
-    b.set_accessible_name(Some(&CefString::from(name.as_str())));
-}
-
-fn popup(w: &Window, anchor: i32, model: &mut MenuModel) {
-    if let Some(anchor) = w.view_for_id(anchor) {
-        let r = anchor.bounds_in_screen();
-        let point = Point {
-            x: r.x + r.width,
-            y: r.y + r.height,
-        };
-        w.show_menu(Some(model), Some(&point), MenuAnchorPosition::TOPRIGHT);
-    }
+    menus::open(w, MORE, &mut model);
 }
 
 fn shield_menu(w: &Window) {
     let Some(panel) = active(|t| t.id).map(shield::panel) else {
         return;
     };
-    let Some(mut model) = menu_model_create(Some(&mut Menu::new())) else {
+    let Some(mut model) = menus::model() else {
         return;
     };
     let mut info = SHIELD_INFO;
@@ -1119,7 +1103,7 @@ fn shield_menu(w: &Window) {
         item(&lists, EDIT, "Edit custom rules", true);
         item(&lists, RELOAD_RULES, "Reload custom rules", true);
     }
-    popup(w, SHIELD, &mut model);
+    menus::open(w, SHIELD, &mut model);
 }
 
 /// The full path keeps Windows from finding another notepad.exe first.
@@ -1134,41 +1118,6 @@ fn edit_rules() -> bool {
         .is_ok()
 }
 
-fn refresh_shield() {
-    let Some(w) = state(|s| s.window.clone()) else {
-        return;
-    };
-    let (Some(b), Some((problem, on, count))) =
-        (label(&w, SHIELD), active(|t| t.id).map(shield::summary))
-    else {
-        return;
-    };
-    let (text, name, color) = if let Some(problem) = problem {
-        (format!("Shield {count} !"), problem.into(), Role::Warning)
-    } else if on {
-        (
-            format!("Shield {count}"),
-            format!("Shield on, {count} requests blocked on this page"),
-            Role::Accent,
-        )
-    } else {
-        ("Shield off".into(), "Shield off".into(), Role::Neutral)
-    };
-    b.set_text(Some(&CefString::from(text.as_str())));
-    b.set_enabled_text_colors(theme::color(color));
-    b.set_tooltip_text(Some(&CefString::from(name.as_str())));
-    b.set_accessible_name(Some(&CefString::from(name.as_str())));
-}
-
-wrap_menu_model_delegate! {
-    struct Menu {}
-    impl MenuModelDelegate {
-        fn execute_command(&self, _model: Option<&mut MenuModel>, id: i32, _flags: EventFlags) {
-            post(Cmd::Button(id));
-        }
-    }
-}
-
 pub fn refresh_tabs(w: &Window) {
     tabbar::refresh(w);
 }
@@ -1179,6 +1128,13 @@ pub fn address(w: &Window) -> Option<Textfield> {
 pub fn label(w: &Window, id: i32) -> Option<LabelButton> {
     w.view_for_id(id)?.as_button()?.as_label_button()
 }
+/// The name comes last, because a new text replaces it too.
+pub fn say(b: &LabelButton, text: &str, name: &str) {
+    let name = CefString::from(name);
+    b.set_text(Some(&CefString::from(text)));
+    b.set_tooltip_text(Some(&name));
+    b.set_accessible_name(Some(&name));
+}
 pub fn focus(w: &Window) {
     if let Some(field) = address(w) {
         field.request_focus();
@@ -1186,22 +1142,12 @@ pub fn focus(w: &Window) {
         field.select_all(1);
     }
 }
-fn status(w: &Window, text: &str, color: Role) {
-    if let Some(btn) = label(w, STATUS) {
-        btn.set_text(Some(&CefString::from(text)));
-        btn.set_enabled_text_colors(theme::color(color));
-    }
-}
-/// The end of an address can look like the address of another site.
-fn show_start(field: &Textfield) {
-    field.select_range(Some(&Range { from: 0, to: 0 }));
-}
 pub fn invalid(w: &Window) {
     focus(w);
-    status(w, "Invalid URL", Role::Error);
+    toolbar::show_status(w, "Invalid URL", Role::Error, Icon::Warning);
 }
 pub fn refresh(w: &Window, changed: bool) {
-    let Some((title, url, back, forward, loading, message, color)) = state(|s| {
+    let Some((id, title, url, back, forward, loading, message, color, icon)) = state(|s| {
         let tab = s.tabs.get(s.tabs.active?)?;
         let page = &tab.page;
         // Until a restored tab commits, show where it is going.
@@ -1209,18 +1155,19 @@ pub fn refresh(w: &Window, changed: bool) {
             (true, Destination::Web(url)) => Some(url.as_str().to_owned()),
             _ => None,
         };
-        let local = pending.is_none() && (page.address.is_empty() || page.address == s.start);
-        let (message, color) = if page.error_code.is_some() {
-            ("Load failed", Role::Error)
+        let local =
+            pending.is_none() && (page.address.is_empty() || s.start.contains(&page.address));
+        let (message, color, icon) = if page.error_code.is_some() {
+            ("Load failed", Role::Error, Icon::Warning)
         } else if page.loading {
-            ("Loading...", Role::Busy)
+            ("Loading...", Role::Busy, Icon::Reload)
         } else if local {
-            ("Offline", Role::Accent)
+            ("Offline", Role::Accent, Icon::Home)
         } else {
             match page.security {
-                Security::Verified => ("Secure", Role::Accent),
-                Security::Insecure => ("Not secure", Role::Warning),
-                Security::Unknown => ("Unverified", Role::Neutral),
+                Security::Verified => ("Secure", Role::Accent, Icon::Lock),
+                Security::Insecure => ("Not secure", Role::Warning, Icon::Warning),
+                Security::Unknown => ("Unverified", Role::Neutral, Icon::Globe),
             }
         };
         // The start of a long name can look like another site.
@@ -1257,6 +1204,7 @@ pub fn refresh(w: &Window, changed: bool) {
             format!("{title} - {suffix}")
         };
         Some((
+            tab.id,
             title,
             if local {
                 String::new()
@@ -1268,11 +1216,12 @@ pub fn refresh(w: &Window, changed: bool) {
             page.loading,
             message,
             color,
+            icon,
         ))
     }) else {
         return;
     };
-    refresh_shield();
+    toolbar::show_shield();
     library::show_star(w);
     panel::requested();
     w.set_title(Some(&CefString::from(title.as_str())));
@@ -1281,98 +1230,15 @@ pub fn refresh(w: &Window, changed: bool) {
     }
     if changed && let Some(field) = address(w) {
         field.set_text(Some(&CefString::from(url.as_str())));
-        show_start(&field);
+        toolbar::show_start(&field);
     }
-    if let Some(b) = label(w, BACK) {
-        b.set_enabled(back.into());
-    }
-    if let Some(b) = label(w, FORWARD) {
-        b.set_enabled(forward.into());
-    }
-    if let Some(b) = label(w, RELOAD) {
-        let name = CefString::from(if loading { "Stop" } else { "Reload" });
-        b.set_text(Some(&CefString::from(if loading {
-            "\u{d7}"
-        } else {
-            "\u{21bb}"
-        })));
-        b.set_tooltip_text(Some(&name));
-        b.set_accessible_name(Some(&name));
-    }
+    toolbar::show_page(w, id, back, forward, loading);
     if let Some(field) = address(w)
         && CefString::from(&field.text()).to_string() != url
     {
-        status(w, "Editing", Role::Neutral);
+        toolbar::show_status(w, "Editing", Role::Neutral, Icon::Search);
     } else {
-        status(w, &message, color);
-    }
-}
-
-wrap_textfield_delegate! {
-    struct AddressBar {}
-    impl ViewDelegate {
-        fn on_blur(&self, _view: Option<&mut View>) {
-            later(|| {
-                if let Some(field) = state(|s| s.window.clone()).and_then(|w| address(&w))
-                    && field.has_focus() == 0
-                {
-                    show_start(&field);
-                }
-                suggest::close();
-            });
-        }
-    }
-    impl TextfieldDelegate {
-        fn on_after_user_action(&self, field: Option<&mut Textfield>) {
-            let Some(field) = field else { return };
-            let text = CefString::from(&field.text()).to_string();
-            if let Some(w) = field.window() {
-                refresh(&w, false);
-            }
-            // Moving the cursor or selecting is not typing.
-            if active(|t| t.page.address != text) == Some(true) {
-                suggest::typed(&text);
-            } else {
-                suggest::close();
-            }
-        }
-        fn on_keyboard_event(
-            &self,
-            field: Option<&mut Textfield>,
-            event: Option<&KeyboardInputEvent>,
-        ) -> i32 {
-            let (Some(field), Some(key)) = (field, event) else {
-                return 0;
-            };
-            let Some(w) = field.window() else { return 0 };
-            if key.type_ != KeyEventType::RAWKEYDOWN && key.type_ != KeyEventType::KEYDOWN {
-                return 0;
-            }
-            match key.windows_key_code {
-                13 => {
-                    suggest::close();
-                    engine::dispatch(
-                        &w,
-                        Action::Submit(&CefString::from(&field.text()).to_string()),
-                    );
-                }
-                code @ (38 | 40) => {
-                    if !suggest::step(field, code == 40) {
-                        return 0;
-                    }
-                    refresh(&w, false);
-                }
-                27 if suggest::cancel(field) => refresh(&w, false),
-                27 => {
-                    refresh(&w, true);
-                    if let Some(view) = viewport() {
-                        view.request_focus();
-                    }
-                }
-                _ => return 0,
-            }
-            1
-        }
+        toolbar::show_status(w, &message, color, icon);
     }
 }
 
@@ -1388,83 +1254,27 @@ wrap_browser_view_delegate! {
 
 fn populate(w: &Window) -> Option<()> {
     theme::update(w);
+    glass::settings();
     w.set_to_box_layout(Some(&BoxLayoutSettings {
         horizontal: 0,
         cross_axis_alignment: AxisAlignment::STRETCH,
         ..Default::default()
     }))?;
     tabbar::build(w)?;
-    let bar = theme::panel(Role::Bar, Fit::Content)?;
-    bar.set_id(TOOLBAR);
-    let row = bar.set_to_box_layout(Some(&BoxLayoutSettings {
-        horizontal: 1,
-        inside_border_horizontal_spacing: 12,
-        inside_border_vertical_spacing: 9,
-        between_child_spacing: 4,
-        minimum_cross_axis_size: 36,
-        cross_axis_alignment: AxisAlignment::STRETCH,
-        ..Default::default()
-    }))?;
-    w.add_child_view(Some(&mut View::from(&bar)));
-    for (id, icon, name) in [
-        (BACK, "\u{2190}", "Back"),
-        (FORWARD, "\u{2192}", "Forward"),
-        (RELOAD, "\u{21bb}", "Reload"),
-        (HOME, "\u{2302}", "Home"),
-        (STATUS, "Offline", "Connection status"),
-    ] {
-        let b = theme::button(icon, Role::Text, Role::Bar)?;
-        b.set_id(id);
-        bar.add_child_view(Some(&mut View::from(&b)));
-        b.set_tooltip_text(Some(&CefString::from(name)));
-        b.set_accessible_name(Some(&CefString::from(name)));
-        b.set_horizontal_alignment(HorizontalAlignment::CENTER);
-        b.set_minimum_size(Some(&Size {
-            width: if id == STATUS { 98 } else { 38 },
-            height: 36,
-        }));
-        b.set_font_list(Some(&CefString::from(if id == STATUS {
-            "Segoe UI, 13px"
-        } else {
-            "Segoe UI Symbol, 22px"
-        })));
-        b.set_ink_drop_enabled(1);
-        b.set_focusable(i32::from(id != STATUS));
-    }
-    let field = textfield_create(Some(&mut AddressBar::new()))?;
-    field.set_id(ADDRESS);
-    field.set_placeholder_text(Some(&CefString::from("Search or enter a web address")));
-    field.set_accessible_name(Some(&CefString::from("Address and search")));
-    field.set_font_list(Some(&CefString::from("Segoe UI, 15px")));
-    bar.add_child_view(Some(&mut View::from(&field)));
-    row.set_flex_for_view(Some(&mut View::from(&field)), 1);
-    for (id, text, width, font) in [
-        (STAR, "\u{2606}", 38, "Segoe UI Symbol, 20px"),
-        (SHIELD, "Shield", 98, "Segoe UI, 13px"),
-        (MORE, "\u{2261}", 42, "Segoe UI Symbol, 18px"),
-    ] {
-        let b = theme::button(text, Role::Text, Role::Bar)?;
-        b.set_id(id);
-        b.set_horizontal_alignment(HorizontalAlignment::CENTER);
-        let size = Size { width, height: 36 };
-        b.set_minimum_size(Some(&size));
-        b.set_maximum_size(Some(&size));
-        b.set_font_list(Some(&CefString::from(font)));
-        b.set_ink_drop_enabled(1);
-        b.set_focusable(1);
-        bar.add_child_view(Some(&mut View::from(&b)));
-    }
-    show_running(w);
+    toolbar::build(w)?;
     panel::build(w)?;
     browse::build(w)?;
     suggest::build(w)?;
     palette::build(w)?;
+    menus::build(w)?;
     for (id, key, shift, ctrl, alt) in SHORTCUTS {
         w.set_accelerator(id, key, shift, ctrl, alt, 1);
     }
     for index in 2..8 {
         w.set_accelerator(SELECT + index, 49 + index, 0, 1, 0, 1);
     }
+    w.set_background_color(theme::color(Role::Bar));
+    glass::draw(w);
     w.show();
     show(w);
     Some(())
@@ -1508,6 +1318,7 @@ wrap_window_delegate! {
                 height: s.prefs.height,
             });
             w.center_window(Some(&size));
+            system::icon(w);
             state(|s| s.window = Some(w.clone()));
             if populate(w).is_some() {
                 state(|s| s.opened = true);
@@ -1522,8 +1333,15 @@ wrap_window_delegate! {
         fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
             if let Some(w) = window {
                 theme::update(w);
+                theme::dress(w);
                 post(Cmd::Themed);
             }
+        }
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
+            if active == 1 {
+                glass::settings();
+            }
+            glass::touch();
         }
         fn on_keyboard_event(
             &self,
@@ -1590,6 +1408,7 @@ wrap_window_delegate! {
                         w.layout();
                         tabbar::size_column(&w);
                         browse::resized(&w);
+                        glass::draw(&w);
                     }
                 });
             }
@@ -1599,6 +1418,7 @@ wrap_window_delegate! {
             palette::end();
             browse::end();
             pages::end();
+            glass::end();
             let (window, live) = state(|s| (s.window.take(), s.live));
             drop(window);
             if live == 0 {

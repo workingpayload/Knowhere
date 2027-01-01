@@ -1,7 +1,13 @@
 //! Find in page. The bar belongs to one tab and closes when that tab is left.
 
-use super::{panel, state, theme::Role, ui};
+use super::{
+    glass::{self, Canvas},
+    panel, state,
+    theme::{self, Fit, Role},
+    ui,
+};
 use browser_core::TabId;
+use browser_glass::Icon;
 use cef::*;
 use std::cell::RefCell;
 
@@ -39,48 +45,51 @@ fn result(w: &Window, text: &str) {
     if let Some(b) = ui::label(w, COUNT) {
         b.set_text(Some(&CefString::from(text)));
         b.set_accessible_name(Some(&CefString::from(text)));
+        glass::touch();
     }
 }
 
 pub fn build(w: &Window) -> Option<()> {
-    let count = panel::text_view("", Role::Quiet, Role::Raised, "Segoe UI, 13px")?;
+    let count = panel::text_view("", Role::Quiet, Role::Glass, "Segoe UI, 13px")?;
     count.set_id(COUNT);
-    let field = textfield_create(Some(&mut FindField::new()))?;
-    field.set_id(FIELD);
-    field.set_font_list(Some(&CefString::from("Segoe UI, 14px")));
-    field.set_placeholder_text(Some(&CefString::from("Find in this page")));
-    field.set_accessible_name(Some(&CefString::from("Find in this page")));
-    let bar = panel::row(
-        &[
-            View::from(&field),
-            View::from(&count),
-            View::from(&panel::action(
-                PREVIOUS,
-                "\u{2191}",
-                "Previous match",
-                Role::Raised,
-            )?),
-            View::from(&panel::action(
-                NEXT,
-                "\u{2193}",
-                "Next match",
-                Role::Raised,
-            )?),
-            View::from(&panel::action(
-                CLOSE,
-                "\u{d7}",
-                "Close the find bar",
-                Role::Raised,
-            )?),
-        ],
-        Role::Raised,
-    )?;
+    let name = "Find in this page";
+    let (entry, field) = theme::field(FIELD, &mut FindField::new(), name, 14, 36, Fit::Gap(300))?;
+    field.set_placeholder_text(Some(&CefString::from(name)));
+    let controls = [
+        View::from(&theme::panel(Role::Glass, Fit::Gap(1))?),
+        View::from(&entry),
+        View::from(&count),
+        View::from(&theme::icon(PREVIOUS, "Previous match", 32, 32)?),
+        View::from(&theme::icon(NEXT, "Next match", 32, 32)?),
+        View::from(&theme::icon(CLOSE, "Close the find bar", 32, 32)?),
+    ];
+    let around = Insets {
+        top: 4,
+        left: 12,
+        bottom: 8,
+        right: 12,
+    };
+    let row = panel::line(&controls, 0, around, 2)?;
+    let bar = glass::cover(&row, Role::Bar, Fit::Bar(44), draw)?;
     bar.set_id(BAR);
     bar.set_visible(0);
     w.add_child_view(Some(&mut View::from(&bar)));
     Some(())
 }
 
+fn draw(c: &mut Canvas, w: &Window, _: &Panel) -> Option<()> {
+    let (field, close) = (field(w)?, ui::label(w, CLOSE)?);
+    let pane = c.around(&field, &close);
+    c.pane(pane, None, field.has_focus() == 1);
+    let middle = pane.y + pane.h / 2.0;
+    c.glyph(Icon::Search, pane.x + 21.0, middle, 16.0, Role::Accent, 1.0);
+    c.field(&field);
+    c.text(&ui::label(w, COUNT)?);
+    c.icon(&ui::label(w, PREVIOUS)?, Icon::Up, 17.0, Role::Text);
+    c.icon(&ui::label(w, NEXT)?, Icon::Down, 17.0, Role::Text);
+    c.icon(&close, Icon::Close, 15.0, Role::Text);
+    Some(())
+}
 pub fn open(w: &Window) {
     let Some(tab) = state(|s| s.tabs.active) else {
         return;
@@ -88,7 +97,7 @@ pub fn open(w: &Window) {
     find(|f| f.tab = Some(tab));
     if let Some(bar) = w.view_for_id(BAR) {
         bar.set_visible(1);
-        w.layout();
+        glass::draw(w);
     }
     if let Some(field) = field(w) {
         field.request_focus();
@@ -110,7 +119,7 @@ pub fn close(w: &Window) -> bool {
     result(w, "");
     if let Some(bar) = w.view_for_id(BAR) {
         bar.set_visible(0);
-        w.layout();
+        glass::draw(w);
     }
     true
 }
@@ -178,7 +187,14 @@ pub fn step(w: &Window, forward: bool) {
 
 wrap_textfield_delegate! {
     struct FindField {}
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_focus(&self, _view: Option<&mut View>) {
+            glass::touch();
+        }
+        fn on_blur(&self, _view: Option<&mut View>) {
+            glass::touch();
+        }
+    }
     impl TextfieldDelegate {
         fn on_after_user_action(&self, field: Option<&mut Textfield>) {
             let Some(field) = field else { return };

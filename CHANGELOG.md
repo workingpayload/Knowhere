@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Gave the window a new look: glass bars, tabs, lists and menus above a soft light. The light takes the color of the current site's icon and has its own color for private tabs. Colors that say something about security never follow the site. Plain colors replace the glass when transparency is off in Windows or a high contrast theme is on.
+- Redesigned the start page. It continues the light of the toolbar and has buttons for bookmarks, history, search, downloads and a private tab. In private tabs it says what they do and do not hide. It still works offline and runs no scripts.
+- Gave the browser a new icon, and its window now shows it instead of the one of Chromium.
+- New tabs no longer flash white before the start page appears.
+- Menus stay inside the window, and a second click on their button closes them.
+
 ## 0.1.0, pre-release, 2027-01-01
 
 - Established the Level 1 Rust workspace and single-page command/event model. Added tested address parsing, configurable in-memory search and home targets, navigation controls and page state transitions.

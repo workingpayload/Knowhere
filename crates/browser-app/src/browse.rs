@@ -4,11 +4,14 @@
 
 use super::{
     commands::{self, THEMES},
-    downloads, engine, library, panel, permissions, shield, sleep, state, tabbar,
+    downloads, engine,
+    glass::{self, Canvas, lift},
+    library, panel, permissions, shield, sleep, state, tabbar,
     theme::{self, Fit, Role},
     ui, update,
 };
 use browser_core::{Action, Destination, TabId, WebAddress, rank};
+use browser_glass::Icon;
 use browser_privacy::{DNS_SERVERS, Feature, Permission};
 use browser_storage::{Bookmark, DownloadState, Engine, Visit, profile_folder, profiles};
 use cef::*;
@@ -24,7 +27,7 @@ const LIST: i32 = 306;
 /// Each row owns three IDs from here on, all below 1000.
 pub const ROWS: i32 = 500;
 const MAX_ROWS: usize = 150;
-const ROW: i32 = 30;
+const ROW: i32 = 34;
 const REFRESH_MS: i64 = 500;
 const RESOURCES_MS: i64 = 2000;
 
@@ -48,6 +51,9 @@ enum Item {
     Engine(Engine, bool),
     /// The second button runs a command, if that is possible now.
     Command(i32, bool),
+    /// A command that chooses one of several, and whether that is the present
+    /// one. Its button works even so, because the keyboard may have used it.
+    Choice(i32, bool),
     Exception(Feature, String, shield::Exception),
     /// What the user answered to an origin.
     Answer(String, Permission),
@@ -89,37 +95,60 @@ fn browse<T>(f: impl FnOnce(&mut Browse) -> T) -> T {
 }
 
 pub fn build(w: &Window) -> Option<()> {
-    let (outer, layout) = theme::stack(Role::Strip, Fit::Bottom)?;
-    outer.set_id(PANEL);
-    outer.set_visible(0);
-    let title = panel::text_view("", Role::Text, Role::Strip, "Segoe UI Semibold, 14px")?;
+    let title = panel::text_view("", Role::Text, Role::Glass, "Segoe UI Semibold, 15px")?;
     title.set_id(TITLE);
-    let query = textfield_create(Some(&mut Query::new()))?;
-    query.set_id(QUERY);
-    query.set_font_list(Some(&CefString::from("Segoe UI, 13px")));
-    let top = panel::row(
-        &[
-            View::from(&query),
-            View::from(&title),
-            View::from(&panel::action(FIRST, "", "", Role::Strip)?),
-            View::from(&panel::action(SECOND, "", "", Role::Strip)?),
-            View::from(&panel::action(
-                CLOSE,
-                "\u{d7}",
-                "Close this list",
-                Role::Strip,
-            )?),
-        ],
-        Role::Strip,
-    )?;
-    outer.add_child_view(Some(&mut View::from(&top)));
-    let scroll = theme::scrolling(Role::Strip, LIST)?;
-    outer.add_child_view(Some(&mut View::from(&scroll)));
-    layout.set_flex_for_view(Some(&mut View::from(&scroll)), 1);
-    w.add_child_view(Some(&mut View::from(&outer)));
+    title.set_insets(Some(&Insets {
+        top: 0,
+        left: 8,
+        bottom: 0,
+        right: 8,
+    }));
+    let (entry, _) = theme::field(QUERY, &mut Query::new(), "", 13, 36, Fit::Gap(1))?;
+    let controls = [
+        View::from(&title),
+        View::from(&entry),
+        View::from(&panel::action(FIRST, "", "")?),
+        View::from(&panel::action(SECOND, "", "")?),
+        View::from(&theme::icon(CLOSE, "Close this list", 32, 32)?),
+    ];
+    let card = panel::card(PANEL, &controls, 1, LIST, draw_head)?;
+    w.add_child_view(Some(&mut View::from(&card)));
     Some(())
 }
 
+fn draw_head(c: &mut Canvas, w: &Window, holder: &Panel) -> Option<()> {
+    panel::draw_card(c, w, holder)?;
+    let adds = browse(|b| matches!(b.kind, Some(Kind::Engines | Kind::Profiles)));
+    c.text(&ui::label(w, TITLE)?);
+    c.entry(&query(w)?, if adds { Icon::Plus } else { Icon::Search });
+    c.action(&ui::label(w, FIRST)?, adds);
+    c.action(&ui::label(w, SECOND)?, false);
+    c.icon(&ui::label(w, CLOSE)?, Icon::Close, 15.0, Role::Text);
+    Some(())
+}
+
+/// Shows where the mouse and the focus are, and what is in use.
+fn draw_row(c: &mut Canvas, _: &Window, row: &Panel) -> Option<()> {
+    let at = (glass::first(row)?.id() - ROWS) as usize / 3;
+    let [main, second, remove] = browse(|b| b.rows.get(at).cloned())?;
+    let (used, silent) = browse(|b| {
+        let item = b.items.get(at);
+        (item.is_some_and(tells), matches!(item, Some(Item::Text)))
+    });
+    c.plain(Role::Raised);
+    c.text(&main);
+    c.text(&second);
+    let mut strength = if silent { 0.0 } else { lift(&main) };
+    for b in [&second, &remove] {
+        let focus = if b.has_focus() == 1 { 0.6 } else { 0.0 };
+        strength = strength.max(lift(b)).max(focus);
+    }
+    let area = c.whole();
+    c.row(area, used, strength, main.has_focus() == 1)?;
+    c.answer(&second, c.area(&second).inset(2.0));
+    c.answer(&remove, c.area(&remove).inset(2.0));
+    Some(())
+}
 /// Release the views before their window goes away.
 pub fn end() {
     drop(browse(std::mem::take));
@@ -193,8 +222,8 @@ pub fn open(w: &Window, kind: Kind) {
         field.set_accessible_name(Some(&CefString::from(hint)));
         field.request_focus();
     }
-    w.layout();
     fill(Vec::new(), "");
+    glass::draw(w);
     reload();
 }
 
@@ -213,7 +242,7 @@ pub fn close(w: &Window) {
     if let Some(view) = w.view_for_id(PANEL) {
         view.set_visible(0);
     }
-    w.layout();
+    glass::draw(w);
     if let Some(view) = ui::viewport() {
         view.request_focus();
     }
@@ -390,6 +419,15 @@ fn command(id: i32, text: String, button: &'static str) -> Row {
     }
 }
 
+fn choice(id: i32, text: String, used: bool) -> Row {
+    Row {
+        text,
+        item: Item::Choice(id, used),
+        second: if used { "In use" } else { "Use" },
+        remove: "",
+    }
+}
+
 fn plain(text: String) -> Row {
     Row {
         text,
@@ -411,8 +449,7 @@ fn settings() -> Vec<Row> {
     });
     let mut rows = Vec::new();
     for (id, (value, name)) in (commands::THEME..).zip(THEMES) {
-        let used = if theme == value { "In use" } else { "Use" };
-        rows.push(command(id, format!("Theme: {name}"), used));
+        rows.push(choice(id, format!("Theme: {name}"), theme == value));
     }
     let mut switch = |id: i32, text: &str, on: bool| {
         let (state, button) = on_off(on);
@@ -445,22 +482,19 @@ fn settings() -> Vec<Row> {
         limit,
     );
     let (webrtc, dns, server) = shield::settings(|s| (s.webrtc, s.dns, s.dns_server.clone()));
-    let mut choice = |id: i32, used: bool| {
-        let button = if used { "In use" } else { "Use" };
-        rows.push(command(id, commands::name(id), button));
-    };
+    let mut choose = |id: i32, used: bool| rows.push(choice(id, commands::name(id), used));
     let resting = state(|s| s.prefs.sleep);
     for (id, (value, _)) in (commands::SLEEP..).zip(commands::SLEEP_CHOICES) {
-        choice(id, resting == value);
+        choose(id, resting == value);
     }
     for (id, (value, _)) in (commands::WEBRTC..).zip(commands::WEBRTC_CHOICES) {
-        choice(id, webrtc == value);
+        choose(id, webrtc == value);
     }
     for (id, (value, _)) in (commands::DNS..).zip(commands::DNS_CHOICES) {
-        choice(id, dns == value);
+        choose(id, dns == value);
     }
     for (id, (_, url)) in (commands::DNS_SERVER..).zip(DNS_SERVERS) {
-        choice(id, server == url);
+        choose(id, server == url);
     }
     if DNS_SERVERS.iter().all(|s| s.1 != server) {
         let server = browser_core::label(&server, 200);
@@ -880,6 +914,7 @@ fn fill(mut rows: Vec<Row>, none: &str) {
             row.item,
             Item::Download(..)
                 | Item::Command(..)
+                | Item::Choice(..)
                 | Item::Exception(..)
                 | Item::Answer(..)
                 | Item::Profile(..)
@@ -902,21 +937,20 @@ fn fill(mut rows: Vec<Row>, none: &str) {
                 | Item::Text
         );
         second.set_enabled(i32::from(usable && !row.second.is_empty()));
-        set(
-            remove,
-            if row.remove.is_empty() { "" } else { "\u{d7}" },
-            &if row.remove.is_empty() {
-                String::new()
-            } else {
-                format!("{}: {}", row.remove, row.text)
-            },
-        );
-        remove.set_enabled(i32::from(!row.remove.is_empty()));
+        tone(second, tells(&row.item));
+        let name = if row.remove.is_empty() {
+            String::new()
+        } else {
+            format!("{}: {}", row.remove, row.text)
+        };
+        set(remove, "", &name);
+        remove.set_enabled(i32::from(!name.is_empty()));
     }
     let count = views.len() + usize::from(!note.is_empty());
     browse(|b| b.items = rows.into_iter().map(|r| r.item).collect());
     browse(|b| b.height = ROW * count as i32);
     resized(&w);
+    glass::touch();
     if let Some(at) = browse(|b| b.focus.take())
         && let Some([main, second, _]) = views.get(at.min(views.len().saturating_sub(1)))
     {
@@ -929,32 +963,99 @@ fn fill(mut rows: Vec<Row>, none: &str) {
 }
 
 fn make(list: &Panel, count: usize, note: &str) -> Option<Vec<[LabelButton; 3]>> {
+    let part = |id, color, width| {
+        let b = theme::button("", color, Role::Glass)?;
+        b.set_id(id);
+        b.set_focusable(1);
+        b.set_font_list(Some(&CefString::from("Segoe UI, 13px")));
+        let most = if width == 1 { 8000 } else { width };
+        b.set_minimum_size(Some(&Size { width, height: ROW }));
+        b.set_maximum_size(Some(&Size {
+            width: most,
+            height: ROW,
+        }));
+        Some(b)
+    };
     let mut rows = Vec::new();
     for at in 0..count as i32 {
         let id = ROWS + at * 3;
-        let main = panel::action(id, "", "", Role::Strip)?;
-        let second = panel::colored(id + 1, "", "", Role::Accent, Role::Strip)?;
-        let remove = panel::action(id + 2, "", "", Role::Strip)?;
-        for (b, width) in [(&main, 1), (&second, 110), (&remove, 34)] {
-            b.set_minimum_size(Some(&Size { width, height: ROW }));
-            b.set_maximum_size(Some(&Size {
-                width: if width == 1 { 8000 } else { width },
-                height: ROW,
-            }));
+        let main = part(id, Role::Text, 1)?;
+        main.set_insets(Some(&Insets {
+            top: 0,
+            left: 12,
+            bottom: 0,
+            right: 8,
+        }));
+        let second = part(id + 1, Role::Accent, 116)?;
+        let remove = part(id + 2, Role::Quiet, 36)?;
+        for b in [&second, &remove] {
+            b.set_horizontal_alignment(HorizontalAlignment::CENTER);
+            b.set_insets(Some(&Insets::default()));
         }
-        let line = panel::row_of(
-            &[View::from(&main), View::from(&second), View::from(&remove)],
-            Role::Strip,
-            ROW,
-        )?;
+        dress(&remove);
+        let views = [View::from(&main), View::from(&second), View::from(&remove)];
+        let line = panel::line(&views, 0, Insets::default(), 0)?;
+        let line = glass::cover(&line, Role::Raised, Fit::Bar(ROW), draw_row)?;
         list.add_child_view(Some(&mut View::from(&line)));
         rows.push([main, second, remove]);
     }
     if !note.is_empty() {
-        let b = panel::text_view(note, Role::Quiet, Role::Strip, "Segoe UI, 13px")?;
+        let b = panel::text_view(note, Role::Quiet, Role::Raised, "Segoe UI, 13px")?;
+        b.set_insets(Some(&Insets {
+            top: 0,
+            left: 12,
+            bottom: 0,
+            right: 8,
+        }));
         list.add_child_view(Some(&mut View::from(&b)));
     }
     Some(rows)
+}
+
+/// A row without anything to remove keeps the place for its icon.
+fn dress(remove: &LabelButton) {
+    for (state, color, cover) in [
+        (ButtonState::NORMAL, Role::Quiet, 0.8),
+        (ButtonState::HOVERED, Role::Text, 1.0),
+        (ButtonState::PRESSED, Role::Text, 1.0),
+        (ButtonState::DISABLED, Role::Quiet, 0.0),
+    ] {
+        remove.set_image(
+            state,
+            glass::image(Icon::Close, 12.0, color, cover).as_mut(),
+        );
+    }
+}
+
+/// The second part says which entry is the present one.
+fn tells(item: &Item) -> bool {
+    matches!(
+        item,
+        Item::Engine(_, true) | Item::Profile(_, true) | Item::Choice(_, true)
+    )
+}
+
+/// That is no action, and none that is turned off either.
+fn tone(second: &LabelButton, tells: bool) {
+    let (on, off) = if tells {
+        (Role::Quiet, Role::Quiet)
+    } else {
+        (Role::Accent, Role::Disabled)
+    };
+    second.set_enabled_text_colors(theme::color(on));
+    second.set_text_color(ButtonState::DISABLED, theme::color(off));
+}
+
+/// These parts do not follow the colors of the window by themselves.
+pub fn paint() {
+    let rows: Vec<_> = browse(|b| {
+        let items = b.items.iter().map(tells);
+        b.rows.iter().cloned().zip(items).collect()
+    });
+    for ([_, second, remove], tells) in rows {
+        tone(&second, tells);
+        dress(&remove);
+    }
 }
 
 /// The window has another width.
@@ -962,8 +1063,7 @@ pub fn resized(w: &Window) {
     if browse(|b| b.kind).is_some()
         && let Some(list) = w.view_for_id(LIST).and_then(|v| v.as_panel())
     {
-        let width = ui::client().width.max(600);
-        theme::size_list(&list, width, browse(|b| b.height));
+        theme::size_list(&list, panel::room().max(560), browse(|b| b.height));
     }
 }
 
@@ -1147,7 +1247,7 @@ pub fn press(w: &Window, id: i32) {
             (Item::Download(..), _) => return None,
             (Item::Engine(e, _), 0 | 1) => Do::Use(e.clone()),
             (Item::Engine(e, _), _) => Do::Drop(e.clone()),
-            (Item::Command(id, _), 1) => Do::Run(*id),
+            (Item::Command(id, _) | Item::Choice(id, _), 1) => Do::Run(*id),
             (Item::Exception(f, site, kind), 1) => Do::Protect(*f, site.clone(), *kind),
             (Item::Answer(origin, p), 1) => Do::ForgetAnswer(origin.clone(), *p),
             (Item::Profile(name, _), 1) => Do::Profile(name.clone()),
@@ -1155,6 +1255,7 @@ pub fn press(w: &Window, id: i32) {
             (Item::Tab(id, true), 1) => Do::Unload(*id),
             (
                 Item::Command(..)
+                | Item::Choice(..)
                 | Item::Exception(..)
                 | Item::Answer(..)
                 | Item::Profile(..)
@@ -1216,7 +1317,14 @@ pub fn press(w: &Window, id: i32) {
 
 wrap_textfield_delegate! {
     struct Query {}
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        fn on_focus(&self, _view: Option<&mut View>) {
+            glass::touch();
+        }
+        fn on_blur(&self, _view: Option<&mut View>) {
+            glass::touch();
+        }
+    }
     impl TextfieldDelegate {
         fn on_after_user_action(&self, _field: Option<&mut Textfield>) {
             // The field of these lists is for adding something.

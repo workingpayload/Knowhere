@@ -1,33 +1,79 @@
-﻿<!doctype html>
-<html lang="en"><meta charset="utf-8">
+<!doctype html>
+<html lang="en" class="{class}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>New tab</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 38%,#1c3038,transparent 56%),#10161e;color:#f1f7fa;font:16px 'Segoe UI',sans-serif}
-main{padding:30px 20px 10vh}
-svg{width:94px;filter:drop-shadow(0 6px 18px #5be2cb21)}
-h1{margin:22px 0 10px;font-size:clamp(32px,4vw,54px);font-weight:600;letter-spacing:-.04em}
-p{color:#b4c6ce;line-height:1.6;margin:0}
-aside{margin-top:42px;color:#90a8b3;font-size:14px}
-kbd{background:#25343d;border:1px solid #3e535c;border-radius:6px;padding:4px 9px;color:#cfe1e8;font:inherit}
-@media (prefers-color-scheme:light){
-body{background:radial-gradient(ellipse at 50% 38%,#d3ebe8,transparent 56%),#f8fafc;color:#16212b}
-p{color:#43525f}aside{color:#54636f}
-kbd{background:#fff;border-color:#b4c2cd;color:#16212b}
-svg path:nth-of-type(2){fill:#0f8f79}svg path:nth-of-type(3){fill:#4d7688}svg circle:last-of-type{fill:#f8fafc}
+:root{/*shape*//*dark*/
+--w:100vw;--x:0px;--text:#f6f5fb;--quiet:#c3c2ce;--accent:#4fe0c6;--deep:0 0 0;--lift:255 255 255;
+--fill:.09;--fade:.03;--rim:.5;--edge:.1;--shade:.45;--glow:.6;--go:38%;--flat:#14141a;--card:#1c1d26;--hover:rgb(255 255 255/.12);--lifted:0 2px 8px rgb(0 0 0/.25)}
+.private{--accent:#d3b5ff}
+.side{--x:244px;--w:calc(100vw + 244px)}
+@media(max-width:686px){.side{--x:184px;--w:calc(100vw + 184px)}}
+@media(prefers-color-scheme:light){
+:root{/*light*/
+--text:#1a1c26;--quiet:#454a59;--accent:#00695b;--deep:70 60 110;--fill:.7;--fade:.42;--rim:1;--edge:.55;--shade:.18;--glow:.42;--go:26%;--flat:#f0eff5;--card:#fbfbfe;--hover:rgb(255 255 255/.9);--lifted:0 2px 8px rgb(70 60 110/.2)}
+.private{--accent:#5f34ab}
 }
+*{box-sizing:border-box}
+html{background:var(--base);color:var(--text);font:16px/1.5 'Segoe UI Variable Text','Segoe UI',sans-serif}
+body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center}
+.light{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--top) var(--base)}
+.side .light{background-image:var(--side)}
+.light i{position:absolute;inset:0;background:var(--g);mask:var(--bell) calc(var(--c)*var(--w) - var(--x) - 3.5*var(--s)) 0/calc(7*var(--s)) 100% no-repeat,var(--v);mask-composite:intersect}
+.light i:nth-child(1){--g:var(--g0);--c:var(--c0);--v:var(--top0)}
+.light i:nth-child(2){--g:var(--g1);--c:var(--c1);--v:var(--top1)}
+.light i:nth-child(3){--g:var(--g2);--c:var(--c2);--v:var(--top2)}
+.side .light i:nth-child(1){--v:var(--side0)}
+.side .light i:nth-child(2){--v:var(--side1)}
+.side .light i:nth-child(3){--v:var(--side2)}
+.world{--r:max(850px,85vw);--up:clamp(24px,13vh,150px);position:absolute;inset:0;opacity:var(--glow);mask:linear-gradient(90deg,transparent 4%,#000 36% 64%,transparent 96%);
+background:radial-gradient(circle at 50% calc(100% - var(--up) + var(--r)),var(--base) calc(var(--r) - 150px),color-mix(in srgb,var(--c) 30%,var(--base)) calc(var(--r) - 1px),#fff var(--r),color-mix(in srgb,var(--b) 75%,transparent) calc(var(--r) + 1.5px),color-mix(in srgb,var(--b) 34%,transparent) calc(var(--r) + 20px),color-mix(in srgb,var(--b) 12%,transparent) calc(var(--r) + 60px),transparent calc(var(--r) + 130px))}
+:root{--a:#ff6f61;--b:#9a6cff;--c:#1fd3bd}
+.private{--a:#e36bff;--b:#7f6bff;--c:#ff7fc4}
+main{isolation:isolate;padding:16px 16px max(16px,10vh);display:flex;flex-direction:column;align-items:center}
+.cover{--c-size:clamp(72px,27vh,220px);width:var(--c-size);height:var(--c-size);position:relative;z-index:-1;margin-bottom:clamp(10px,3.4vh,30px)}
+.cover svg{position:relative;display:block;width:100%;height:100%;border-radius:22.5%;box-shadow:0 .5px 0 rgb(255 255 255/.3) inset,0 14px 44px rgb(var(--deep)/var(--shade))}
+.cover::before{content:"";position:absolute;z-index:-1;inset:-6%;border-radius:40%;background:conic-gradient(from 200deg,var(--a),var(--a) 25%,var(--b) 45%,var(--c) 75%,var(--a));filter:blur(calc(var(--c-size)*.2));opacity:.5}
+h1{margin:0;font:800 clamp(26px,6vh,46px)/1.12 'Segoe UI Variable Display','Segoe UI',sans-serif;letter-spacing:-.025em}
+p{margin:clamp(3px,1vh,8px) 0 0;color:var(--quiet);max-width:34em}
+.private .regular,html:not(.private) .only{display:none}
+.only small{display:block;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:12px;color:var(--accent);margin-bottom:4px}
+form{position:relative;display:flex;align-items:center;gap:4px;margin-top:clamp(14px,4vh,34px);padding:10px 14px;border-radius:44px;
+background:linear-gradient(rgb(var(--lift)/calc(var(--fill)*1.35)),rgb(var(--lift)/var(--fade)));backdrop-filter:blur(22px) saturate(1.6);
+box-shadow:0 16px 48px rgb(var(--deep)/calc(var(--shade)*.8)),inset 0 10px 22px -14px rgb(255 255 255/.5),inset 0 -10px 20px -16px rgb(255 255 255/.35)}
+form::before{content:"";position:absolute;inset:0;padding:1.2px;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgb(255 255 255/var(--rim)),rgb(255 255 255/var(--edge)) 38% 62%,rgb(255 255 255/calc(var(--rim)*.7)));mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+button{all:unset;box-sizing:border-box;min-width:88px;padding:7px 6px 5px;border:1px solid transparent;border-radius:30px;display:grid;justify-items:center;gap:3px;font-size:12.5px;line-height:1.25;color:var(--quiet);cursor:default;user-select:none;transition:background .15s,transform .15s}
+button svg{width:24px;height:24px;fill:none;stroke:var(--text);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:.86}
+button:hover{background:var(--hover);box-shadow:var(--lifted);color:var(--text)}
+button:active{transform:scale(.95);transition-duration:0s}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.go{min-width:0;width:64px;height:64px;padding:0;place-items:center;align-content:center;border-radius:50%;margin:0 6px;background:color-mix(in srgb,var(--accent) var(--go),transparent);box-shadow:0 0 34px color-mix(in srgb,var(--accent) 34%,transparent),inset 0 1px 1px rgb(255 255 255/.5),inset 0 0 0 1px rgb(255 255 255/.14)}
+.go svg{width:28px;height:28px;stroke-width:1.9;opacity:1}
+.go:hover{background:color-mix(in srgb,var(--accent) calc(var(--go) + 14%),transparent);box-shadow:0 0 42px color-mix(in srgb,var(--accent) 50%,transparent),inset 0 1px 1px rgb(255 255 255/.6),inset 0 0 0 1px rgb(255 255 255/.2)}
+@media(max-width:520px){form{padding:8px;gap:0}button{min-width:0;width:68px;padding-inline:0;font-size:11.5px}.go{width:56px;height:56px;margin:0 3px}}
+@media(max-width:380px){button{width:46px;height:46px;padding:0;place-items:center}button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.go{width:52px;height:52px}}
+@media(max-height:450px){.private .world{display:none}}
+@media(max-height:270px){.cover{display:none}}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+@media(prefers-reduced-transparency:reduce){html{background:var(--flat)}.light,.cover::before{display:none}form{background:var(--card);backdrop-filter:none}}
+@media(prefers-contrast:more){:root{--quiet:var(--text)}.world{display:none}form{background:var(--card);backdrop-filter:none;outline:1px solid var(--text)}}
+@media(forced-colors:active){.light,.cover::before,form::before{display:none}form,.go{border:1px solid ButtonText}button{color:ButtonText}button svg{stroke:ButtonText;opacity:1}button:hover{border-color:Highlight}}
 </style>
+<div class="light" aria-hidden="true"><i></i><i></i><i></i><div class="world"></div></div>
 <main>
-<svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
-<circle cx="50" cy="50" r="44" stroke="#4c807f" stroke-width="2"/>
-<path d="M50 1v12m0 74v12M1 50h12m74 0h12" stroke="#9baeb8" stroke-width="3"/>
-<path d="M75 22L60 60 40 40Z" fill="#6ee9cc"/><path d="M25 78L40 40 60 60Z" fill="#779fae"/>
-<circle cx="50" cy="50" r="5" fill="#122029"/>
-</svg>
+<div class="cover" aria-hidden="true">
+{compass}
+</div>
 <h1>Where to next?</h1>
-<p>Search or enter a web address in the bar above.</p>
-<aside><kbd>Ctrl</kbd> + <kbd>L</kbd> &nbsp; Focus address bar</aside>
+<p class="regular">Search or enter a web address in the bar above.</p>
+<p class="only"><small>Private tab</small>Nothing from private tabs is saved. Websites, your network and Windows can still see what you do.</p>
+<form>
+<button formaction="knowhere:bookmarks" title="Ctrl+Shift+O"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.700l5.8-.8z"/></svg><span>Bookmarks</span></button>
+<button formaction="knowhere:history" title="Ctrl+H"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.300V12l3.2 2"/></svg><span>History</span></button>
+<button class="go" formaction="knowhere:search" aria-label="Search or enter a web address" title="Ctrl+L"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.5 15.500l4.7 4.7"/></svg></button>
+<button formaction="knowhere:downloads" title="Ctrl+J"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10.500M7.5 10.200l4.5 4.5 4.5-4.500M5 19.500h14"/></svg><span>Downloads</span></button>
+<button formaction="knowhere:private" title="Ctrl+Shift+N"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M9.9 5.700A9.6 9.6 0 0 1 12 5.500c5 0 8.3 4 9.3 6.500a11.6 11.6 0 0 1-2.7 3.700M6.3 7.300A12 12 0 0 0 2.7 12c1 2.5 4.3 6.5 9.3 6.500a9.3 9.3 0 0 0 4.3-1M9.9 9.900a3 3 0 0 0 4.2 4.2"/></svg><span>Private tab</span></button>
+</form>
 </main></html>

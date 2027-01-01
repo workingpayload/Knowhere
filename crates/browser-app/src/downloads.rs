@@ -1,7 +1,7 @@
 //! Downloads. Files go to the download folder under a safe, unused name.
 //! Nothing is ever opened, and private entries are never written to the disk.
 
-use super::{browse, library, panel, shield, state, ui};
+use super::{browse, library, panel, shield, start_page, state, toolbar, ui};
 use browser_core::{TabId, WebAddress};
 use browser_privacy::Feature;
 use browser_storage::{DownloadRecord, DownloadState, free_path, is_program, safe_name};
@@ -108,7 +108,7 @@ fn save(id: i64) {
 fn changed() {
     browse::downloads_changed();
     if let Some(w) = state(|s| s.window.clone()) {
-        ui::show_running(&w);
+        toolbar::show_running(&w);
     }
 }
 
@@ -250,7 +250,9 @@ fn request(pending: Pending) {
     // This tab was only opened for the download and has no page of its own.
     if state(|s| s.tabs.get(tab).is_some_and(|t| t.page.address.is_empty())) {
         ui::later(move || {
-            let (start, view) = state(|s| (s.start.clone(), s.views.get(&tab).cloned()));
+            let private = state(|s| s.tabs.get(tab).is_some_and(|t| t.private));
+            let start = start_page(private);
+            let view = state(|s| s.views.get(&tab).cloned());
             if let Some(frame) = view.and_then(|v| v.browser()).and_then(|b| b.main_frame()) {
                 frame.load_url(Some(&CefString::from(start.as_str())));
             }

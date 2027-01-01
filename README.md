@@ -1,6 +1,6 @@
 # Knowhere
 
-A single-window Windows x64 browser built with Rust, CEF Views and Chromium. It has horizontal and vertical tabs, tab groups, split screen, private tabs, session restore, light and dark themes, a command palette, history, bookmarks, downloads, an offline start page, an address and search bar, navigation controls, connection status, local preferences, separate profiles, permission questions, and a shield that blocks ads, known trackers and third-party cookies and prefers encrypted connections.
+A single-window Windows x64 browser built with Rust, CEF Views and Chromium. It has horizontal and vertical tabs, tab groups, split screen, private tabs, session restore, light and dark themes with a glass look that follows the color of the site, a command palette, history, bookmarks, downloads, an offline start page, an address and search bar, navigation controls, connection status, local preferences, separate profiles, permission questions, and a shield that blocks ads, known trackers and third-party cookies and prefers encrypted connections.
 
 ## Install, update and remove
 

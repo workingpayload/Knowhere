@@ -118,6 +118,8 @@ pub const BODY: i32 = 93;
 pub const COLUMN: i32 = 94;
 pub const COLUMN_LIST: i32 = 95;
 pub const PAGES: i32 = 96;
+pub const STRIP_ROW: i32 = 97;
+pub const OPENER: i32 = 98;
 pub const PROTECTIONS: [&str; 4] = [
     "Block ads",
     "Block trackers",

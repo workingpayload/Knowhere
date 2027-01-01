@@ -1,6 +1,8 @@
 use super::{
-    checkpoint, destination, downloads, find, hang, library, panel, permissions, shield, sleep,
-    state, ui, upgrade,
+    checkpoint,
+    commands::{self, active},
+    destination, downloads, find, hang, library, panel, permissions, shield, sleep, state, toolbar,
+    ui, upgrade,
 };
 use browser_core::{Action, Command, Destination, Event, Security, TabId, WebAddress};
 use browser_privacy::Dns;
@@ -27,6 +29,7 @@ pub fn dispatch(window: &Window, action: Action<'_>) {
             .map(|tab| s.navigation.command(action, &tab.page))
     });
     let Some(command) = command else { return };
+    let private = active(|t| t.private).unwrap_or(false);
     match command {
         Err(_) => ui::invalid(window),
         Ok(None) => (),
@@ -42,14 +45,15 @@ pub fn dispatch(window: &Window, action: Action<'_>) {
             }
             if let Some(id) = state(|s| s.tabs.active).filter(|id| shield::opening(*id)) {
                 if let Command::Load(dest) = &command {
-                    shield::retarget(id, &destination(dest));
+                    shield::retarget(id, &destination(dest, private));
                 }
                 return;
             }
             match command {
                 Command::Load(dest) => {
                     if let Some(frame) = browser.main_frame() {
-                        frame.load_url(Some(&CefString::from(destination(&dest).as_str())));
+                        frame
+                            .load_url(Some(&CefString::from(destination(&dest, private).as_str())));
                     }
                 }
                 Command::Back => browser.go_back(),
@@ -91,7 +95,60 @@ fn emit(id: TabId, event: Event) {
     if address_changed || loaded || titled {
         library::seen(id, titled);
     }
+    if address_changed || loaded {
+        reveal(id, loaded);
+    }
+    if loaded {
+        // It may come from the history and the tabs have moved since then.
+        align_start(id);
+    }
     ui::changed(id, address_changed);
+}
+
+/// The view of a new tab appears together with its page.
+fn reveal(id: TabId, loaded: bool) {
+    let view = state(|s| {
+        let tab = s.tabs.get(id)?;
+        let ready = loaded || !s.start.contains(&tab.page.address);
+        s.views.get(&id).filter(|_| ready).cloned()
+    });
+    if let Some(view) = view
+        && view.is_visible() == 0
+    {
+        view.set_visible(1);
+        if let Some(cell) = view.parent_view() {
+            cell.invalidate_layout();
+        }
+    }
+}
+
+/// The light of a start page depends on where the tabs are.
+pub fn align_start(id: TabId) {
+    let view = state(|s| {
+        let tab = s.tabs.get(id)?;
+        let view = s
+            .views
+            .get(&id)
+            .filter(|_| s.start.contains(&tab.page.address));
+        Some((view.cloned()?, s.prefs.vertical_tabs))
+    });
+    let Some((view, side)) = view else { return };
+    if let Some(frame) = view.browser().and_then(|b| b.main_frame()) {
+        let code = format!("document.documentElement.classList.toggle('side', {side})");
+        frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+    }
+}
+
+/// The buttons of the start page.
+fn start_command(url: &str) -> Option<i32> {
+    match url.strip_prefix("knowhere:")?.trim_end_matches('?') {
+        "bookmarks" => Some(commands::BOOKMARKS),
+        "history" => Some(commands::HISTORY),
+        "search" => Some(commands::ADDRESS),
+        "downloads" => Some(commands::DOWNLOADS),
+        "private" => Some(commands::NEW_PRIVATE),
+        _ => None,
+    }
 }
 
 fn security(id: TabId, browser: &Browser) -> Security {
@@ -221,6 +278,9 @@ wrap_display_handler! {
             {
                 emit(self.id, Event::TitleChanged(title.to_string()));
             }
+        }
+        fn on_loading_progress_change(&self, _browser: Option<&mut Browser>, progress: f64) {
+            toolbar::show_progress(self.id, progress as f32);
         }
         fn on_favicon_urlchange(
             &self,
@@ -443,7 +503,7 @@ wrap_request_handler! {
             browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _gesture: i32,
+            gesture: i32,
             _redirect: i32,
         ) -> i32 {
             if let (Some(f), Some(r)) = (frame, request)
@@ -458,7 +518,18 @@ wrap_request_handler! {
                     context.clear_certificate_exceptions(None);
                 }
                 let url = CefString::from(&r.url()).to_string();
-                if !state(|s| s.start == url) && WebAddress::parse(&url).is_err() {
+                if let Some(command) = start_command(&url) {
+                    // No other page can ask for these.
+                    let ours = state(|s| {
+                        let tab = s.tabs.get(self.id);
+                        tab.is_some_and(|t| s.start.contains(&t.page.address))
+                    });
+                    if gesture != 0 && ours {
+                        ui::post(ui::Cmd::Button(command));
+                    }
+                    return 1;
+                }
+                if !state(|s| s.start.contains(&url)) && WebAddress::parse(&url).is_err() {
                     return i32::from(!(url == shield::BLANK && shield::opening(self.id)));
                 }
             }

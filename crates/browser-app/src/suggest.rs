@@ -2,11 +2,17 @@
 //! bookmarks on this computer; nothing typed is sent anywhere before Enter.
 
 use super::{
-    engine, library, state,
-    theme::{self, Fit, Role},
+    commands::{STAR, STATUS},
+    engine,
+    glass::{self, Canvas},
+    library,
+    panel::Pair,
+    state,
+    theme::Role,
     ui,
 };
 use browser_core::Action;
+use browser_glass::Icon;
 use browser_storage::Visit;
 use cef::*;
 use std::cell::RefCell;
@@ -14,13 +20,15 @@ use std::cell::RefCell;
 /// The buttons use this ID and those after it.
 pub const FIRST: i32 = 200;
 pub const COUNT: usize = 6;
-const ROW: i32 = 32;
+/// Between the edge of the card and its rows.
+const INSIDE: i32 = 8;
 
 #[derive(Default)]
 struct List {
     overlay: Option<OverlayController>,
-    rows: Vec<LabelButton>,
-    urls: Vec<String>,
+    rows: Vec<Pair>,
+    /// The addresses, and whether they are bookmarks.
+    found: Vec<(String, bool)>,
     /// What the user typed before choosing with the arrow keys.
     typed: String,
     chosen: Option<usize>,
@@ -35,27 +43,14 @@ fn list<T>(f: impl FnOnce(&mut List) -> T) -> T {
 }
 
 pub fn build(w: &Window) -> Option<()> {
-    let (panel, _) = theme::stack(Role::Raised, Fit::Content)?;
-    let mut rows = Vec::new();
-    for id in (FIRST..).take(COUNT) {
-        let b = theme::button("", Role::Text, Role::Raised)?;
-        b.set_id(id);
-        b.set_font_list(Some(&CefString::from("Segoe UI, 14px")));
-        // The address field keeps the focus.
-        b.set_focusable(0);
-        b.set_minimum_size(Some(&Size {
-            width: 1,
-            height: ROW,
-        }));
-        b.set_maximum_size(Some(&Size {
-            width: 8000,
-            height: ROW,
-        }));
-        panel.add_child_view(Some(&mut View::from(&b)));
-        rows.push(b);
-    }
-    let overlay = w.add_overlay_view(Some(&mut View::from(&panel)), DockingMode::CUSTOM, 0)?;
-    overlay.set_visible(0);
+    // The address takes the space that the title leaves.
+    let rows: Option<Vec<_>> = (FIRST..)
+        .take(COUNT)
+        .map(|id| Pair::new(id, 1, 38))
+        .collect();
+    let rows = rows?;
+    let views: Vec<_> = rows.iter().map(|row| View::from(&row.line)).collect();
+    let overlay = glass::float(w, &views, INSIDE, false, draw)?;
     list(|l| {
         l.overlay = Some(overlay);
         l.rows = rows;
@@ -63,6 +58,26 @@ pub fn build(w: &Window) -> Option<()> {
     Some(())
 }
 
+fn draw(c: &mut Canvas, _: &Window, _: &Panel) -> Option<()> {
+    let (rows, found, chosen) = list(|l| (l.rows.clone(), l.found.clone(), l.chosen));
+    if found.is_empty() {
+        return None;
+    }
+    c.afloat(18.0);
+    for (at, (row, (_, bookmarked))) in rows.iter().zip(found).enumerate() {
+        let Some(area) = row.draw(c, chosen == Some(at)) else {
+            continue;
+        };
+        let (icon, role) = if bookmarked {
+            (Icon::Starred, Role::Warning)
+        } else {
+            (Icon::Globe, Role::Quiet)
+        };
+        let (x, y) = (area.x + 20.0, area.y + area.h / 2.0);
+        c.glyph(icon, x, y, 16.0, role, 1.0);
+    }
+    Some(())
+}
 /// Release the views before their window goes away.
 pub fn end() {
     drop(list(std::mem::take));
@@ -94,7 +109,10 @@ fn show(serial: u64, found: Vec<Visit>) {
             return None;
         }
         l.chosen = None;
-        l.urls = found.iter().map(|v| v.url.clone()).collect();
+        l.found = found
+            .iter()
+            .map(|v| (v.url.clone(), v.bookmarked))
+            .collect();
         Some((l.overlay.clone()?, l.rows.clone()))
     }) else {
         return;
@@ -102,53 +120,50 @@ fn show(serial: u64, found: Vec<Visit>) {
     if found.is_empty() {
         return overlay.set_visible(0);
     }
+    let (Some(from), Some(to)) = (ui::label(&w, STATUS), ui::label(&w, STAR)) else {
+        return;
+    };
+    let (from, to) = (from.bounds_in_screen(), to.bounds_in_screen());
+    let client = w.client_area_bounds_in_screen();
+    // As wide as the pane with the address, which is a bit larger than its views.
+    let card = Rect {
+        x: from.x - client.x - 2,
+        y: from.y - client.y + from.height + 8,
+        width: to.x + to.width - from.x + 4,
+        height: 2 * INSIDE + Pair::HEIGHT * found.len() as i32,
+    };
     for (at, row) in rows.iter().enumerate() {
-        row.set_visible(i32::from(at < found.len()));
-        let Some(visit) = found.get(at) else { continue };
-        let address = browser_core::label(&visit.url, 200);
-        let mark = if visit.bookmarked { "\u{2605} " } else { "" };
-        let text = if visit.title.is_empty() {
-            format!("{mark}{address}")
-        } else {
-            format!(
-                "{mark}{}  \u{2014}  {address}",
-                browser_core::label(&visit.title, 60)
-            )
+        let Some(visit) = found.get(at) else {
+            row.show("", "", "");
+            continue;
         };
-        row.set_text(Some(&CefString::from(text.as_str())));
-        row.set_accessible_name(Some(&CefString::from(
-            format!("Suggestion {} of {}: {text}", at + 1, found.len()).as_str(),
-        )));
-    }
-    if let Some(field) = ui::address(&w) {
-        let (r, client) = (field.bounds_in_screen(), w.client_area_bounds_in_screen());
-        overlay.set_bounds(Some(&Rect {
-            x: r.x - client.x,
-            y: r.y - client.y + r.height + 2,
-            width: r.width,
-            height: ROW * found.len() as i32,
+        let address = browser_core::label(&visit.url, 200);
+        let title = browser_core::label(&visit.title, 60);
+        let mark = if visit.bookmarked { "\u{2605} " } else { "" };
+        let name = |text: &str| format!("Suggestion {} of {}: {mark}{text}", at + 1, found.len());
+        let most = if title.is_empty() {
+            row.show(&address, "", &name(&address));
+            card.width
+        } else {
+            let both = format!("{title}  \u{2014}  {address}");
+            row.show(&title, &address, &name(&both));
+            // Where a page is matters more than what it says about itself.
+            card.width * 3 / 5
+        };
+        row.first.set_maximum_size(Some(&Size {
+            width: most,
+            height: Pair::HEIGHT,
         }));
     }
-    paint();
+    glass::place(&overlay, &card);
+    glass::draw(&w);
     overlay.set_visible(1);
 }
-
-pub fn paint() {
-    let (rows, chosen) = list(|l| (l.rows.clone(), l.chosen));
-    for (at, row) in rows.iter().enumerate() {
-        row.set_background_color(theme::color(if chosen == Some(at) {
-            Role::Chosen
-        } else {
-            Role::Raised
-        }));
-    }
-}
-
 /// Also ignores what the worker has not answered yet.
 pub fn close() -> bool {
     let overlay = list(|l| {
         l.serial += 1;
-        l.urls.clear();
+        l.found.clear();
         l.chosen = None;
         l.overlay.clone()
     });
@@ -162,7 +177,7 @@ pub fn close() -> bool {
 /// The arrow keys put a suggestion into the field, or what was typed.
 pub fn step(field: &Textfield, down: bool) -> bool {
     let Some(text) = list(|l| {
-        let last = l.urls.len().checked_sub(1)?;
+        let last = l.found.len().checked_sub(1)?;
         l.chosen = match (l.chosen, down) {
             (None, true) => Some(0),
             (None, false) => Some(last),
@@ -171,14 +186,14 @@ pub fn step(field: &Textfield, down: bool) -> bool {
             _ => None,
         };
         Some(match l.chosen {
-            Some(at) => l.urls[at].clone(),
+            Some(at) => l.found[at].0.clone(),
             None => l.typed.clone(),
         })
     }) else {
         return false;
     };
     field.set_text(Some(&CefString::from(text.as_str())));
-    paint();
+    glass::touch();
     true
 }
 
@@ -193,7 +208,7 @@ pub fn cancel(field: &Textfield) -> bool {
 }
 
 pub fn open(w: &Window, at: usize) {
-    if let Some(url) = list(|l| l.urls.get(at).cloned()) {
+    if let Some((url, _)) = list(|l| l.found.get(at).cloned()) {
         close();
         engine::dispatch(w, Action::Submit(&url));
     }

@@ -1,11 +1,7 @@
 //! History, bookmarks and preferences on their way to the disk. One worker
 //! thread owns the databases, so no CEF thread waits for them.
 
-use super::{
-    browse, commands, data, downloads, panel, shield, state,
-    theme::{self, Role},
-    ui,
-};
+use super::{browse, data, downloads, panel, shield, state, toolbar, ui};
 use browser_core::{TabId, WebAddress};
 use browser_storage::{Bookmark, Library};
 use cef::*;
@@ -237,24 +233,8 @@ fn paint() {
 }
 
 fn paint_on(w: &Window) {
-    let Some(b) = ui::label(w, commands::STAR) else {
-        return;
-    };
     let (enabled, on) = pages(|p| (!p.star.0.is_empty(), p.star.1));
-    let name = if on {
-        "Remove this bookmark"
-    } else {
-        "Bookmark this page"
-    };
-    b.set_enabled(enabled.into());
-    b.set_text(Some(&CefString::from(if on {
-        "\u{2605}"
-    } else {
-        "\u{2606}"
-    })));
-    b.set_enabled_text_colors(theme::color(if on { Role::Warning } else { Role::Text }));
-    b.set_tooltip_text(Some(&CefString::from(name)));
-    b.set_accessible_name(Some(&CefString::from(name)));
+    toolbar::show_star(w, enabled, on);
 }
 
 fn bookmarks_changed() {

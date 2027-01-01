@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/browser-app", "crates/browser-core", "crates/browser-privacy", "crates/browser-storage", "crates/browser-update"]
+members = ["crates/browser-app", "crates/browser-core", "crates/browser-glass", "crates/browser-privacy", "crates/browser-storage", "crates/browser-update"]
 resolver = "3"
 
 [profile.release]
@@ -13,11 +13,14 @@ license = "MPL-2.0"
 [workspace.dependencies]
 url = { version = "=2.5.9", default-features = false }
 
-# Every request passes through the rules and these crates, so unoptimized ones
-# would slow each page of a development build.
+# Every request passes through the rules and these crates, and the window waits
+# for the drawing of its glass, so unoptimized ones would slow each page of a
+# development build.
 [profile.dev.package."*"]
 opt-level = 3
 [profile.dev.package.browser-privacy]
+opt-level = 3
+[profile.dev.package.browser-glass]
 opt-level = 3
 [profile.dev.package.adblock]
 opt-level = 3

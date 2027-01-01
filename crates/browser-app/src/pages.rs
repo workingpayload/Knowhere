@@ -2,11 +2,13 @@
 
 use super::{
     commands::*,
+    glass::{self, Canvas},
     panel, sleep, state, tabbar,
     theme::{self, Fit, Role},
     ui,
 };
 use browser_core::TabId;
+use browser_glass::Icon;
 use cef::*;
 use std::{cell::RefCell, collections::HashMap};
 
@@ -81,13 +83,21 @@ pub fn add(w: &Window, id: TabId, view: &BrowserView) -> Option<()> {
     let area = area(w)?;
     let (cell, layout) = theme::stack(Role::Bar, Fit::Cell)?;
     let base = TAB_BASE + id * 4;
-    let title = panel::action(base + 2, "", "", Role::Strip)?;
+    let title = panel::action(base + 2, "", "")?;
+    title.set_horizontal_alignment(HorizontalAlignment::LEFT);
     title.set_minimum_size(Some(&Size {
         width: 1,
-        height: 28,
+        height: 26,
     }));
-    let end = panel::action(base + 3, "\u{d7}", "End split screen", Role::Strip)?;
-    let header = panel::row_of(&[View::from(&title), View::from(&end)], Role::Strip, 28)?;
+    let end = theme::icon(base + 3, "End split screen", 28, 26)?;
+    let around = Insets {
+        top: 3,
+        left: 10,
+        bottom: 5,
+        right: 10,
+    };
+    let row = panel::line(&[View::from(&title), View::from(&end)], 0, around, 2)?;
+    let header = glass::cover(&row, Role::Bar, Fit::Bar(34), draw_header)?;
     header.set_visible(0);
     cell.add_child_view(Some(&mut View::from(&header)));
     cell.add_child_view(Some(&mut View::from(view)));
@@ -98,6 +108,18 @@ pub fn add(w: &Window, id: TabId, view: &BrowserView) -> Option<()> {
         .as_box_layout()?
         .set_flex_for_view(Some(&mut View::from(&cell)), 1);
     pages(|p| p.pages.insert(id, Page { cell, header }));
+    Some(())
+}
+
+fn draw_header(c: &mut Canvas, w: &Window, holder: &Panel) -> Option<()> {
+    let id = glass::first(holder)?.id();
+    let (title, end) = (ui::label(w, id)?, ui::label(w, id + 1)?);
+    let active = state(|s| s.tabs.active) == Some((id - TAB_BASE) / 4);
+    let tint = active.then(|| (theme::rgb(Role::Accent), if c.dark { 0.24 } else { 0.28 }));
+    c.pane(c.around(&title, &end), tint, false);
+    c.answer(&title, c.area(&title));
+    c.text(&title);
+    c.icon(&end, Icon::Close, 14.0, Role::Text);
     Some(())
 }
 
@@ -197,16 +219,12 @@ pub fn titles(w: &Window) {
     });
     for (id, title, active) in shown {
         if let Some(b) = ui::label(w, TAB_BASE + id * 4 + 2) {
-            let (text, back) = if active {
-                (Role::Text, Role::Chosen)
-            } else {
-                (Role::Quiet, Role::Strip)
-            };
+            let text = if active { Role::Text } else { Role::Quiet };
             let name = format!("Page {title}{}", if active { ", active" } else { "" });
             b.set_text(Some(&CefString::from(title.as_str())));
             b.set_accessible_name(Some(&CefString::from(name.as_str())));
             b.set_tooltip_text(Some(&CefString::from(title.as_str())));
-            theme::paint(&b, text, back);
+            b.set_enabled_text_colors(theme::color(text));
         }
     }
 }

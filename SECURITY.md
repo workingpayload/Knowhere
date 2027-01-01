@@ -51,7 +51,7 @@ These times are goals, not promises. They count from the day a CEF build with th
 
 | Boundary | What crosses it | Protection |
 | --- | --- | --- |
-| Web page to browser | Addresses, titles, popups, permission requests, downloads, DevTools messages | Chromium's sandbox. Every address passes one check, texts are cleaned and shortened, popups need a click, and messages have fixed types and size limits. |
+| Web page to browser | Addresses, titles, popups, permission requests, downloads, DevTools messages | Chromium's sandbox. Every address passes one check, texts are cleaned and shortened, popups need a click, and messages have fixed types and size limits. A site's icon tints the window, but never the colors that say something about security. Five commands can be started from a page, and only from the start page after a click or key. |
 | Site to site | Requests, cookies, frames | Chromium's site isolation, blocking of third-party cookies |
 | Network to browser | Pages, certificates, filter lists | HTTPS first. Invalid certificates cannot be accepted. Lists are fetched over HTTPS, checked, limited in size, and can be rolled back. |
 | Regular to private tabs | Nothing should | A separate context in memory. Private tabs are left out of the session, history and saved answers. |

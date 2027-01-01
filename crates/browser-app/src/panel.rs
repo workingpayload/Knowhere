@@ -1,11 +1,14 @@
 //! The notice bar under the toolbar and the request inspector.
 
 use super::{
-    browse, data, downloads, find, library, pages, permissions, shield, state,
+    browse, data, downloads, find,
+    glass::{self, Canvas, Draw},
+    library, pages, permissions, shield, state,
     theme::{self, Fit, Role},
     ui, update,
 };
 use browser_core::{TabId, WebAddress};
+use browser_glass::{Area, Icon};
 use browser_privacy::List;
 use cef::*;
 use std::{cell::RefCell, collections::HashMap, time::Instant};
@@ -20,6 +23,8 @@ pub const CLOSE: i32 = 86;
 const LIST: i32 = 87;
 pub const REFUSE: i32 = 88;
 const ROW: i32 = 24;
+/// Around the card with a list.
+const MARGIN: i32 = 8;
 const MAX_ROWS: usize = 100;
 const REFRESH_MS: i64 = 500;
 /// A question may appear under a click that was meant for something else.
@@ -337,8 +342,29 @@ pub fn show_notice(w: &Window) {
         bar.set_visible(shown);
     }
     if shown == 1 || bar.size().height > 0 {
-        w.layout();
+        glass::draw(w);
     }
+}
+
+/// One pane with what happened and what to do about it.
+fn draw_notice(c: &mut Canvas, w: &Window, _: &Panel) -> Option<()> {
+    let active = state(|s| s.tabs.active)?;
+    let (icon, role) = panels(|p| match p.notices.get(&active)?.act {
+        Some(Act::Downloads | Act::Reveal(_) | Act::Update) => Some((Icon::Download, Role::Accent)),
+        Some(Act::Ask(_)) => Some((Icon::Shield, Role::Accent)),
+        _ => Some((Icon::Warning, Role::Warning)),
+    })?;
+    let (text, close) = (ui::label(w, TEXT)?, ui::label(w, DISMISS)?);
+    let pane = c.around(&text, &close);
+    let cover = if c.dark { 0.24 } else { 0.3 };
+    c.pane(pane, Some((theme::rgb(role), cover)), false);
+    let middle = pane.y + pane.h / 2.0;
+    c.glyph(icon, pane.x + 20.0, middle, 17.0, role, 1.0);
+    c.text(&text);
+    c.action(&ui::label(w, ACT)?, true);
+    c.action(&ui::label(w, REFUSE)?, false);
+    c.icon(&close, Icon::Close, 15.0, Role::Text);
+    Some(())
 }
 
 // ---- Inspector ----
@@ -358,8 +384,15 @@ pub fn toggle_inspector(w: &Window) {
     if let Some(view) = w.view_for_id(INSPECTOR) {
         view.set_visible(i32::from(shown));
     }
-    w.layout();
+    glass::draw(w);
     inspect(w);
+}
+
+fn draw_inspector(c: &mut Canvas, w: &Window, holder: &Panel) -> Option<()> {
+    draw_card(c, w, holder)?;
+    c.text(&ui::label(w, HEADER)?);
+    c.icon(&ui::label(w, CLOSE)?, Icon::Close, 15.0, Role::Text);
+    Some(())
 }
 
 /// Requests come in bursts, so the list follows them with a delay.
@@ -432,7 +465,7 @@ pub fn inspect(w: &Window) {
     if panels(|p| p.lines != lines) {
         list.remove_all_child_views();
         for (text, color) in &lines {
-            let Some(b) = text_view(text, *color, Role::Strip, "Consolas, 13px") else {
+            let Some(b) = text_view(text, *color, Role::Raised, "Consolas, 13px") else {
                 return;
             };
             list.add_child_view(Some(&mut View::from(&b)));
@@ -441,7 +474,7 @@ pub fn inspect(w: &Window) {
     }
     // The scroll view does not size its content.
     let height = ROW * lines.len().max(1) as i32;
-    theme::size_list(&list, ui::client().width.max(900), height);
+    theme::size_list(&list, room().max(900), height);
 }
 
 // ---- Views ----
@@ -462,93 +495,176 @@ pub fn text_view(text: &str, color: Role, back: Role, font: &str) -> Option<Labe
     Some(b)
 }
 
-pub fn action(id: i32, text: &str, name: &str, back: Role) -> Option<LabelButton> {
-    colored(id, text, name, Role::Text, back)
-}
-
-pub fn colored(id: i32, text: &str, name: &str, color: Role, back: Role) -> Option<LabelButton> {
-    let b = theme::button(text, color, back)?;
+/// A button with a text on a plate of glass.
+pub fn action(id: i32, text: &str, name: &str) -> Option<LabelButton> {
+    let b = theme::button(text, Role::Text, Role::Glass)?;
     b.set_id(id);
-    b.set_font_list(Some(&CefString::from("Segoe UI, 13px")));
-    b.set_ink_drop_enabled(1);
+    b.set_font_list(Some(&CefString::from("Segoe UI Semibold, 13px")));
     b.set_focusable(1);
-    b.set_accessible_name(Some(&CefString::from(name)));
-    b.set_tooltip_text(Some(&CefString::from(name)));
+    b.set_insets(Some(&Insets {
+        top: 0,
+        left: 14,
+        bottom: 0,
+        right: 14,
+    }));
+    ui::say(&b, text, name);
     Some(b)
 }
 
-pub fn row(children: &[View], back: Role) -> Option<Panel> {
-    row_of(children, back, 34)
-}
-
-pub fn row_of(children: &[View], back: Role, height: i32) -> Option<Panel> {
-    line(children, back, height, 12, 8)
-}
-
-/// The first child takes the space that the others leave.
-pub fn line(
-    children: &[View],
-    back: Role,
-    height: i32,
-    border: i32,
-    between: i32,
-) -> Option<Panel> {
-    let bar = theme::panel(back, Fit::Content)?;
-    let layout = bar.set_to_box_layout(Some(&BoxLayoutSettings {
-        horizontal: 1,
-        inside_border_horizontal_spacing: border,
-        between_child_spacing: between,
-        minimum_cross_axis_size: height,
-        cross_axis_alignment: AxisAlignment::STRETCH,
-        ..Default::default()
-    }))?;
+/// The child at `wide` takes the space that the others leave.
+pub fn line(children: &[View], wide: usize, around: Insets, between: i32) -> Option<Panel> {
+    let (row, layout) = theme::row(around, between)?;
     for child in children {
-        bar.add_child_view(Some(&mut child.clone()));
+        row.add_child_view(Some(&mut child.clone()));
     }
-    layout.set_flex_for_view(Some(&mut children.first()?.clone()), 1);
-    Some(bar)
+    layout.set_flex_for_view(Some(&mut children.get(wide)?.clone()), 1);
+    Some(row)
+}
+
+/// A line of a card above the page: a text and something quieter behind it. The
+/// field that belongs to the card keeps the focus.
+#[derive(Clone)]
+pub struct Pair {
+    pub line: Panel,
+    pub first: LabelButton,
+    pub second: LabelButton,
+}
+
+impl Pair {
+    pub const HEIGHT: i32 = 34;
+
+    pub fn new(id: i32, wide: usize, left: i32) -> Option<Self> {
+        let part = |color, font, left| {
+            let b = theme::button("", color, Role::Glass)?;
+            b.set_id(id);
+            b.set_font_list(Some(&CefString::from(font)));
+            b.set_focusable(0);
+            b.set_minimum_size(Some(&Size {
+                width: 1,
+                height: Self::HEIGHT,
+            }));
+            b.set_maximum_size(Some(&Size {
+                width: 8000,
+                height: Self::HEIGHT,
+            }));
+            b.set_insets(Some(&Insets {
+                top: 0,
+                left,
+                bottom: 0,
+                right: 14,
+            }));
+            Some(b)
+        };
+        let first = part(Role::Text, "Segoe UI, 14px", left)?;
+        let second = part(Role::Quiet, "Segoe UI, 12px", 0)?;
+        let views = [View::from(&first), View::from(&second)];
+        Some(Self {
+            line: line(&views, wide, Insets::default(), 0)?,
+            first,
+            second,
+        })
+    }
+
+    /// Nothing hides the line.
+    pub fn show(&self, text: &str, more: &str, name: &str) {
+        self.line.set_visible(i32::from(!text.is_empty()));
+        self.second.set_visible(i32::from(!more.is_empty()));
+        ui::say(&self.first, text, name);
+        ui::say(&self.second, more, more);
+    }
+
+    /// Returns its place if it is shown.
+    pub fn draw(&self, c: &mut Canvas, chosen: bool) -> Option<Area> {
+        if self.line.is_visible() == 0 {
+            return None;
+        }
+        let area = c.area(&self.line);
+        let lift = glass::lift(&self.first).max(glass::lift(&self.second));
+        c.row(area, chosen, lift, false);
+        c.text(&self.first);
+        c.text(&self.second);
+        Some(area)
+    }
+}
+
+/// How wide the lists are.
+pub fn room() -> i32 {
+    ui::client().width - 4 * MARGIN
+}
+
+/// A card at the bottom of the window, with controls above a list. The picture
+/// of the controls is one of its own, because it changes often.
+pub fn card(id: i32, controls: &[View], wide: usize, list: i32, draw: Draw) -> Option<Panel> {
+    let (panel, layout) = theme::stack(Role::Bar, Fit::Bottom)?;
+    panel.set_id(id);
+    panel.set_visible(0);
+    let around = Insets {
+        top: MARGIN + 8,
+        left: MARGIN + 8,
+        bottom: 6,
+        right: MARGIN + 8,
+    };
+    let head = line(controls, wide, around, 6)?;
+    let head = glass::cover(&head, Role::Bar, Fit::Bar(54), draw)?;
+    panel.add_child_view(Some(&mut View::from(&head)));
+    let around = Insets {
+        top: 0,
+        left: MARGIN + 8,
+        bottom: MARGIN + 8,
+        right: MARGIN + 8,
+    };
+    let (inside, inner) = theme::boxed(Role::Glass, Fit::Content, false, around, 0)?;
+    let scroll = theme::scrolling(Role::Raised, list)?;
+    inside.add_child_view(Some(&mut View::from(&scroll)));
+    inner.set_flex_for_view(Some(&mut View::from(&scroll)), 1);
+    let body = glass::cover(&inside, Role::Bar, Fit::Content, draw_card)?;
+    panel.add_child_view(Some(&mut View::from(&body)));
+    layout.set_flex_for_view(Some(&mut View::from(&body)), 1);
+    Some(panel)
+}
+
+/// The part of the card that a picture covers.
+pub fn draw_card(c: &mut Canvas, _: &Window, holder: &Panel) -> Option<()> {
+    let all = c.area(&holder.parent_view()?);
+    c.card(all.inset(MARGIN as f32), 18.0);
+    Some(())
 }
 
 /// The notice bar and the find bar go above the pages and the inspector below them.
 pub fn build(w: &Window) -> Option<()> {
-    let text = text_view("", Role::Text, Role::Notice, "Segoe UI, 13px")?;
+    let text = text_view("", Role::Text, Role::Glass, "Segoe UI, 13px")?;
     text.set_id(TEXT);
-    let bar = row(
-        &[
-            View::from(&text),
-            View::from(&action(ACT, "", "", Role::Notice)?),
-            View::from(&action(REFUSE, "Block", "Block", Role::Notice)?),
-            View::from(&action(DISMISS, "\u{d7}", "Dismiss", Role::Notice)?),
-        ],
-        Role::Notice,
-    )?;
+    let start = |left| Insets {
+        left,
+        ..Default::default()
+    };
+    text.set_insets(Some(&start(34)));
+    let controls = [
+        View::from(&text),
+        View::from(&action(ACT, "", "")?),
+        View::from(&action(REFUSE, "Block", "Block")?),
+        View::from(&theme::icon(DISMISS, "Dismiss", 30, 30)?),
+    ];
+    let around = Insets {
+        top: 4,
+        left: 12,
+        bottom: 8,
+        right: 12,
+    };
+    let row = line(&controls, 0, around, 6)?;
+    let bar = glass::cover(&row, Role::Bar, Fit::Bar(42), draw_notice)?;
     bar.set_id(NOTICE);
     bar.set_visible(0);
     w.add_child_view(Some(&mut View::from(&bar)));
     find::build(w)?;
     pages::build(w)?;
 
-    let (inspector, layout) = theme::stack(Role::Strip, Fit::Bottom)?;
-    inspector.set_id(INSPECTOR);
-    inspector.set_visible(0);
-    let header = text_view("", Role::Quiet, Role::Strip, "Segoe UI, 13px")?;
+    let header = text_view("", Role::Quiet, Role::Glass, "Segoe UI, 13px")?;
     header.set_id(HEADER);
-    let top = row(
-        &[
-            View::from(&header),
-            View::from(&action(
-                CLOSE,
-                "\u{d7}",
-                "Close the request inspector",
-                Role::Strip,
-            )?),
-        ],
-        Role::Strip,
-    )?;
-    inspector.add_child_view(Some(&mut View::from(&top)));
-    let scroll = theme::scrolling(Role::Strip, LIST)?;
-    inspector.add_child_view(Some(&mut View::from(&scroll)));
-    layout.set_flex_for_view(Some(&mut View::from(&scroll)), 1);
+    header.set_insets(Some(&start(8)));
+    let close = theme::icon(CLOSE, "Close the request inspector", 32, 32)?;
+    let controls = [View::from(&header), View::from(&close)];
+    let inspector = card(INSPECTOR, &controls, 0, LIST, draw_inspector)?;
     w.add_child_view(Some(&mut View::from(&inspector)));
     Some(())
 }

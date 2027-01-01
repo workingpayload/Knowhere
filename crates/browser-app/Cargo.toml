@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
 browser-core = { path = "../browser-core" }
+browser-glass = { path = "../browser-glass" }
 browser-privacy = { path = "../browser-privacy" }
 browser-storage = { path = "../browser-storage" }
 browser-update = { path = "../browser-update" }

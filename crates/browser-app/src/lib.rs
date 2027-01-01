@@ -4,18 +4,23 @@ mod data;
 mod downloads;
 mod engine;
 mod find;
+mod glass;
 mod hang;
 mod keys;
 mod library;
+mod menus;
 mod pages;
 mod palette;
 mod panel;
 mod permissions;
 mod shield;
 mod sleep;
+mod start;
 mod suggest;
+mod system;
 mod tabbar;
 mod theme;
+mod toolbar;
 mod ui;
 mod update;
 mod upgrade;
@@ -58,7 +63,8 @@ struct Session {
     updating: Option<browser_update::Release>,
     /// A page asked the user whether to stay while the window was closing.
     prompted: bool,
-    start: String,
+    /// The addresses of the start page, see `start_page`.
+    start: [String; 4],
     opened: bool,
     /// The window waits for the profile and the filter rules.
     context_ready: bool,
@@ -93,9 +99,12 @@ fn running() -> bool {
 fn state<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     SESSION.with_borrow_mut(|s| f(s.as_mut().expect("CEF UI session")))
 }
-fn destination(dest: &Destination) -> String {
+fn start_page(private: bool) -> String {
+    state(|s| s.start[usize::from(private) * 2 + usize::from(s.prefs.vertical_tabs)].clone())
+}
+fn destination(dest: &Destination, private: bool) -> String {
     match dest {
-        Destination::StartPage => state(|s| s.start.clone()),
+        Destination::StartPage => start_page(private),
         Destination::Web(url) => url.as_str().to_owned(),
     }
 }
@@ -169,11 +178,14 @@ wrap_browser_process_handler! {
     struct Startup;
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            let html = include_bytes!("start.html");
-            let start = format!(
-                "data:text/html;charset=utf-8;base64,{}",
-                CefString::from(&base64_encode(Some(html)))
-            );
+            let start = [(false, false), (false, true), (true, false), (true, true)];
+            let start = start.map(|(private, side)| {
+                let html = start::html(private, side);
+                format!(
+                    "data:text/html;charset=utf-8;base64,{}",
+                    CefString::from(&base64_encode(Some(html.as_bytes())))
+                )
+            });
             state(|s| s.start = start);
             // CEF holds the profile's single-instance lock by now, so a second
             // launch can never overwrite the running session.
@@ -368,7 +380,7 @@ unsafe extern "C" fn RunWinMain(
         wiping: false,
         updating: None,
         prompted: false,
-        start: String::new(),
+        start: Default::default(),
         opened: false,
         context_ready: false,
         filters_ready: false,

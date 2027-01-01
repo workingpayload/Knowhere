@@ -2,11 +2,15 @@
 //! field also asks for the name of a group.
 
 use super::{
-    checkpoint, commands, state, tabbar,
+    checkpoint, commands,
+    glass::{self, Canvas},
+    panel::Pair,
+    state, tabbar,
     theme::{self, Fit, Role},
     ui,
 };
 use browser_core::{GroupId, TabId, label, rank};
+use browser_glass::Icon;
 use cef::*;
 use std::cell::RefCell;
 
@@ -14,8 +18,11 @@ use std::cell::RefCell;
 pub const FIRST: i32 = 210;
 pub const COUNT: usize = 8;
 const FIELD: i32 = 218;
-const ROW: i32 = 32;
-const TOP: i32 = 44;
+/// The place of the card, the space inside its edge, and its field.
+const TOP: i32 = 46;
+const INSIDE: i32 = 10;
+const ENTRY: i32 = 40;
+const GAP: i32 = 8;
 
 #[derive(Clone, Copy)]
 enum What {
@@ -24,12 +31,30 @@ enum What {
     Split(TabId),
 }
 
+#[derive(Clone)]
+struct Entry {
+    what: What,
+    text: String,
+    keys: String,
+}
+
+impl Entry {
+    fn name(&self) -> String {
+        if self.keys.is_empty() {
+            self.text.clone()
+        } else {
+            format!("{}   ({})", self.text, self.keys)
+        }
+    }
+}
+
 #[derive(Default)]
 struct Palette {
     overlay: Option<OverlayController>,
+    open: bool,
     field: Option<Textfield>,
-    rows: Vec<LabelButton>,
-    found: Vec<(What, String)>,
+    rows: Vec<Pair>,
+    found: Vec<Entry>,
     chosen: usize,
     /// The first entry on the screen.
     first: usize,
@@ -43,31 +68,16 @@ fn palette<T>(f: impl FnOnce(&mut Palette) -> T) -> T {
 }
 
 pub fn build(w: &Window) -> Option<()> {
-    let (panel, _) = theme::stack(Role::Raised, Fit::Content)?;
-    let field = textfield_create(Some(&mut Query::new()))?;
-    field.set_id(FIELD);
-    field.set_font_list(Some(&CefString::from("Segoe UI, 15px")));
-    panel.add_child_view(Some(&mut View::from(&field)));
-    let mut rows = Vec::new();
-    for id in (FIRST..).take(COUNT) {
-        let b = theme::button("", Role::Text, Role::Raised)?;
-        b.set_id(id);
-        b.set_font_list(Some(&CefString::from("Segoe UI, 14px")));
-        // The field keeps the focus.
-        b.set_focusable(0);
-        b.set_minimum_size(Some(&Size {
-            width: 1,
-            height: ROW,
-        }));
-        b.set_maximum_size(Some(&Size {
-            width: 8000,
-            height: ROW,
-        }));
-        panel.add_child_view(Some(&mut View::from(&b)));
-        rows.push(b);
-    }
-    let overlay = w.add_overlay_view(Some(&mut View::from(&panel)), DockingMode::CUSTOM, 1)?;
-    overlay.set_visible(0);
+    let (entry, field) = theme::field(FIELD, &mut Query::new(), "", 15, 40, Fit::Bar(ENTRY))?;
+    let gap = theme::panel(Role::Glass, Fit::Bar(GAP))?;
+    let rows: Option<Vec<_>> = (FIRST..)
+        .take(COUNT)
+        .map(|id| Pair::new(id, 0, 14))
+        .collect();
+    let rows = rows?;
+    let mut views = vec![View::from(&entry), View::from(&gap)];
+    views.extend(rows.iter().map(|row| View::from(&row.line)));
+    let overlay = glass::float(w, &views, INSIDE, true, draw)?;
     palette(|p| {
         p.overlay = Some(overlay);
         p.field = Some(field);
@@ -76,6 +86,29 @@ pub fn build(w: &Window) -> Option<()> {
     Some(())
 }
 
+fn draw(c: &mut Canvas, _: &Window, _: &Panel) -> Option<()> {
+    let (field, rows, chosen) = palette(|p| {
+        let chosen = p
+            .chosen
+            .checked_sub(p.first)
+            .filter(|_| !p.found.is_empty());
+        let field = p.field.clone().filter(|_| p.open)?;
+        Some((field, p.rows.clone(), chosen))
+    })?;
+    c.afloat(20.0);
+    c.entry(&field, Icon::Search);
+    for (at, row) in rows.iter().enumerate() {
+        row.draw(c, chosen == Some(at));
+    }
+    Some(())
+}
+
+/// As many rows as the window has space for.
+fn space() -> usize {
+    let around = TOP + 2 * INSIDE + ENTRY + GAP + glass::AFLOAT.bottom;
+    let rows = (ui::client().height - around) / Pair::HEIGHT;
+    rows.clamp(1, COUNT as i32) as usize
+}
 /// Release the views before their window goes away.
 pub fn end() {
     drop(palette(std::mem::take));
@@ -103,6 +136,7 @@ pub fn name_group() {
 fn open(naming: Option<GroupId>, text: &str) {
     let Some((overlay, field)) = palette(|p| {
         p.naming = naming;
+        p.open = true;
         p.overlay.clone().zip(p.field.clone())
     }) else {
         return;
@@ -116,6 +150,9 @@ fn open(naming: Option<GroupId>, text: &str) {
     field.set_placeholder_text(Some(&CefString::from(hint)));
     field.set_accessible_name(Some(&CefString::from(hint)));
     search();
+    if let Some(w) = state(|s| s.window.clone()) {
+        glass::draw(&w);
+    }
     overlay.set_visible(1);
     field.request_focus();
     field.select_all(0);
@@ -125,6 +162,7 @@ fn open(naming: Option<GroupId>, text: &str) {
 pub fn close() -> bool {
     let overlay = palette(|p| {
         p.found.clear();
+        p.open = false;
         p.overlay.clone()
     });
     let Some(overlay) = overlay.filter(|o| o.is_visible() != 0) else {
@@ -151,11 +189,12 @@ fn search() {
         for id in commands::list() {
             let name = commands::name(id);
             if let Some(rank) = rank(&name, query) {
-                let text = match commands::keys(id) {
-                    Some(keys) => format!("{name}   ({keys})"),
-                    None => name,
+                let entry = Entry {
+                    what: What::Command(id),
+                    text: name,
+                    keys: commands::keys(id).unwrap_or_default(),
                 };
-                found.push((rank, What::Command(id), text));
+                found.push((rank, entry));
             }
         }
         let tabs: Vec<_> = state(|s| {
@@ -171,7 +210,8 @@ fn search() {
                 (What::Split(id), format!("Split screen with: {title}")),
             ] {
                 if let Some(rank) = by_title.or_else(|| rank(&text, query)) {
-                    found.push((rank, what, text));
+                    let keys = String::new();
+                    found.push((rank, Entry { what, text, keys }));
                 }
             }
         }
@@ -179,79 +219,80 @@ fn search() {
         found.sort_by_key(|f| f.0);
     }
     palette(|p| {
-        p.found = found.into_iter().map(|f| (f.1, f.2)).collect();
+        p.found = found.into_iter().map(|f| f.1).collect();
         p.chosen = 0;
         p.first = 0;
     });
-    place();
     paint();
+    place();
+    glass::touch();
 }
 
 fn place() {
+    let most = space();
     let Some((overlay, rows)) = palette(|p| {
         let rows = match (p.naming.is_some(), p.found.len()) {
             (true, _) => 0,
             // One row says that nothing was found.
-            (false, n) => n.clamp(1, COUNT),
+            (false, n) => n.clamp(1, most) as i32,
         };
-        Some((p.overlay.clone()?, rows as i32))
+        Some((p.overlay.clone()?, rows))
     }) else {
         return;
     };
     let client = ui::client();
-    let width = (client.width - 24).min(620);
-    overlay.set_bounds(Some(&Rect {
-        x: (client.width - width) / 2,
-        y: 40,
-        width,
-        height: TOP + ROW * rows,
-    }));
+    let width = (client.width - 2 * glass::AFLOAT.left).min(560);
+    let list = if rows > 0 {
+        GAP + rows * Pair::HEIGHT
+    } else {
+        0
+    };
+    glass::place(
+        &overlay,
+        &Rect {
+            x: (client.width - width) / 2,
+            y: TOP,
+            width,
+            height: 2 * INSIDE + ENTRY + list,
+        },
+    );
 }
 
-pub fn paint() {
-    let (rows, found, chosen, first, naming, field) = palette(|p| {
-        let shown = p.found.iter().skip(p.first).take(COUNT);
-        let shown: Vec<_> = shown.map(|f| f.1.clone()).collect();
+fn paint() {
+    let most = space();
+    let (rows, found, at, total, naming, field) = palette(|p| {
+        let shown = p.found.iter().skip(p.first).take(most);
         (
             p.rows.clone(),
-            shown,
-            p.chosen,
-            p.first,
+            shown.cloned().collect::<Vec<_>>(),
+            p.chosen - p.first,
+            p.found.len(),
             p.naming.is_some(),
             p.field.clone(),
         )
     });
-    let total = palette(|p| p.found.len());
     for (at, row) in rows.iter().enumerate() {
-        let text = match found.get(at) {
-            Some(text) => text.as_str(),
-            None if at == 0 && !naming => "Nothing found",
-            None => "",
-        };
-        row.set_visible(i32::from(!text.is_empty()));
-        row.set_text(Some(&CefString::from(text)));
-        row.set_accessible_name(Some(&CefString::from(text)));
-        let back = if at + first == chosen && total > 0 {
-            Role::Chosen
-        } else {
-            Role::Raised
-        };
-        theme::paint(row, Role::Text, back);
+        match found.get(at) {
+            Some(entry) => row.show(&entry.text, &entry.keys, &entry.name()),
+            None if at == 0 && !naming => row.show("Nothing found", "", "Nothing found"),
+            None => row.show("", "", ""),
+        }
     }
     // The focus stays in the field, so its name tells what Enter would do.
     if let Some(field) = field.filter(|_| !naming) {
-        let name = match found.get(chosen - first) {
-            Some(text) => format!(
-                "Search commands and open tabs. {} of {total}: {text}",
-                chosen + 1
+        let name = match found.get(at) {
+            Some(entry) => format!(
+                "Search commands and open tabs. {} of {total}: {}",
+                palette(|p| p.chosen) + 1,
+                entry.name()
             ),
             None => "Search commands and open tabs. Nothing found".into(),
         };
         field.set_accessible_name(Some(&CefString::from(name.as_str())));
     }
 }
-
 fn step(delta: isize) {
+    let most = space();
     palette(|p| {
         let count = p.found.len() as isize;
         if count == 0 {
@@ -262,11 +303,10 @@ fn step(delta: isize) {
         } else {
             (p.chosen as isize + delta).clamp(0, count - 1)
         } as usize;
-        p.first = p
-            .first
-            .clamp((p.chosen + 1).saturating_sub(COUNT), p.chosen);
+        p.first = p.first.clamp((p.chosen + 1).saturating_sub(most), p.chosen);
     });
     paint();
+    glass::touch();
 }
 
 /// Use a row on the screen.
@@ -275,7 +315,7 @@ pub fn pick(w: &Window, row: usize) {
 }
 
 fn use_entry(w: &Window, at: usize) {
-    let Some(what) = palette(|p| p.found.get(at).map(|f| f.0)) else {
+    let Some(what) = palette(|p| p.found.get(at).map(|f| f.what)) else {
         return;
     };
     close();
@@ -309,6 +349,9 @@ fn enter() {
 wrap_textfield_delegate! {
     struct Query {}
     impl ViewDelegate {
+        fn on_focus(&self, _view: Option<&mut View>) {
+            glass::touch();
+        }
         fn on_blur(&self, _view: Option<&mut View>) {
             ui::later(|| {
                 close();
@@ -333,8 +376,8 @@ wrap_textfield_delegate! {
                 27 => ui::later(toggle),
                 38 => step(-1),
                 40 => step(1),
-                33 => step(-(COUNT as isize)),
-                34 => step(COUNT as isize),
+                33 => step(-(space() as isize)),
+                34 => step(space() as isize),
                 _ => return 0,
             }
             1
