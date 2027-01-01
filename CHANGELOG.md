@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0, pre-release, 2027-01-01
 
 - Gave the window a new look: glass bars, tabs, lists and menus above a soft light. The light takes the color of the current site's icon and has its own color for private tabs. Colors that say something about security never follow the site. Plain colors replace the glass when transparency is off in Windows or a high contrast theme is on.
 - Redesigned the start page. It continues the light of the toolbar and has buttons for bookmarks, history, search, downloads and a private tab. In private tabs it says what they do and do not hide. It still works offline and runs no scripts.

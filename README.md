@@ -12,7 +12,7 @@ A copy that was built with an update address asks once a day whether there is a 
 
 Remove the browser in the Windows settings under "Apps". You are asked whether to delete your data as well.
 
-Windows cannot use it as the default browser, because it does not accept addresses from other programs. See the [privacy policy](PRIVACY.md) and the [release notes](docs/releases/0.1.0.md).
+Windows cannot use it as the default browser, because it does not accept addresses from other programs. See the [privacy policy](PRIVACY.md) and the [release notes](docs/releases/0.2.0.md).
 
 ## Run from the source
 
