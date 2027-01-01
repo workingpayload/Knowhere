@@ -12,7 +12,7 @@ mod profiles;
 mod sessions;
 pub use bookmarks::{Imported, export_bookmarks, import_bookmarks};
 pub use clear::{finish_clear, request_clear};
-pub use files::{free_path, is_program, safe_name};
+pub use files::{FileKind, free_path, is_program, safe_name};
 pub use library::{Bookmark, DownloadRecord, DownloadState, Library, Visit};
 pub use preferences::{Engine, Preferences, Sleep, Theme};
 pub use profiles::{adopt, profile_folder, profiles};

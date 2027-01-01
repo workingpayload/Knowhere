@@ -1,16 +1,18 @@
 //! Downloads. Files go to the download folder under a safe, unused name.
 //! Nothing is ever opened, and private entries are never written to the disk.
 
-use super::{browse, library, panel, shield, start_page, state, toolbar, ui};
+use super::{
+    browse, commands, library, panel, shield, start_page, state, theme::Role, toolbar, ui,
+};
 use browser_core::{TabId, WebAddress};
 use browser_privacy::Feature;
-use browser_storage::{DownloadRecord, DownloadState, free_path, is_program, safe_name};
+use browser_storage::{DownloadRecord, DownloadState, FileKind, free_path, is_program, safe_name};
 use cef::*;
 use std::{
     cell::RefCell,
     collections::HashSet,
     os::windows::process::CommandExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     sync::{LazyLock, Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
@@ -18,6 +20,13 @@ use std::{
 
 /// A page could otherwise fill the disk while nobody looks.
 const MAX_RUNNING: usize = 20;
+
+/// Chromium reports at once when it continues a download. If it does not, it
+/// cannot.
+const WAKE_MS: i64 = 10_000;
+
+/// By then Chromium has closed a file that it was writing.
+const RELEASE_MS: i64 = 1000;
 
 /// Some drives cannot store the mark.
 const UNMARKED: &str = ", but Windows will not warn before it opens the file";
@@ -38,6 +47,43 @@ pub struct Pending {
     start: BeforeDownloadCallback,
 }
 
+/// What a download does that has not ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Active,
+    /// Paused until another one ends.
+    Queued,
+    /// Paused by the user.
+    Paused,
+    /// The connection broke. Chromium keeps the part it has.
+    Broken,
+}
+
+/// What the button of a download does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Pause,
+    Start,
+    Resume,
+    Reveal,
+    Retry,
+}
+
+impl Step {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Pause => "Pause",
+            Self::Start => "Start now",
+            Self::Resume => "Resume",
+            Self::Reveal => "Show in folder",
+            Self::Retry => "Try again",
+        }
+    }
+    pub fn ended(self) -> bool {
+        matches!(self, Self::Reveal | Self::Retry)
+    }
+}
+
 struct Entry {
     record: DownloadRecord,
     private: bool,
@@ -49,6 +95,27 @@ struct Entry {
     total: i64,
     speed: i64,
     reason: &'static str,
+    stage: Stage,
+    /// How large the file was when the connection last broke.
+    part: i64,
+    /// It was asked to continue, and Chromium has not reported since.
+    waking: bool,
+}
+
+impl Entry {
+    fn is(&self, stage: Stage) -> bool {
+        self.record.state == DownloadState::Running && self.stage == stage
+    }
+
+    fn step(&self) -> Step {
+        match (self.record.state, self.stage) {
+            (DownloadState::Running, Stage::Active) => Step::Pause,
+            (DownloadState::Running, Stage::Queued) => Step::Start,
+            (DownloadState::Running, _) => Step::Resume,
+            (DownloadState::Done, _) => Step::Reveal,
+            _ => Step::Retry,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -82,6 +149,9 @@ pub fn restore(records: Vec<DownloadRecord>) {
                 total: 0,
                 speed: 0,
                 reason: "",
+                stage: Stage::Active,
+                waking: false,
+                part: 0,
             }
         }));
     });
@@ -112,6 +182,7 @@ fn changed() {
     }
 }
 
+/// How many have not ended, also those that are paused.
 pub fn running() -> usize {
     count(|_| true)
 }
@@ -229,7 +300,7 @@ fn request(pending: Pending) {
     if running() >= MAX_RUNNING {
         panel::tell(
             tab,
-            format!("{name} was not downloaded: {MAX_RUNNING} downloads are running already."),
+            format!("{name} was not downloaded: {MAX_RUNNING} others are not finished."),
             Some(panel::Act::Downloads),
         );
     } else if open {
@@ -267,6 +338,7 @@ pub fn begin(pending: Pending) {
         .map_or(0, |d| d.as_micros() as i64);
     let folder = folder(pending.private);
     let name = pending.name.clone();
+    let stage = if full() { Stage::Queued } else { Stage::Active };
     let id = downloads(|d| {
         let id = d
             .entries
@@ -291,6 +363,9 @@ pub fn begin(pending: Pending) {
                 total: pending.total,
                 speed: 0,
                 reason: "",
+                stage,
+                waking: false,
+                part: 0,
             },
         );
         id
@@ -321,12 +396,12 @@ fn ready(id: i64, path: Option<PathBuf>) {
         // Cancelled in the meantime.
         return release(path);
     };
-    let Some((name, tab)) = entry(id, |e| {
+    let Some((name, tab, waits)) = entry(id, |e| {
         e.record.path = text.to_owned();
         if let Some(name) = path.file_name() {
             e.name = name.to_string_lossy().into();
         }
-        (short(&e.name), e.live.map(|l| l.0))
+        (short(&e.name), e.live.map(|l| l.0), e.is(Stage::Queued))
     }) else {
         return;
     };
@@ -334,7 +409,11 @@ fn ready(id: i64, path: Option<PathBuf>) {
     start.cont(Some(&CefString::from(text)), 0);
     tell(
         tab,
-        format!("Downloading {name}"),
+        if waits {
+            format!("{name} waits until another download ends")
+        } else {
+            format!("Downloading {name}")
+        },
         Some(panel::Act::Downloads),
     );
     changed();
@@ -386,17 +465,37 @@ fn describe(reason: i32) -> &'static str {
     }
 }
 
+/// Whether Chromium can go on where it stopped.
+fn can_continue(reason: i32) -> bool {
+    matches!(reason, 3 | 20..=23 | 30 | 37)
+}
+
 fn update(tab: TabId, item: &DownloadItem, callback: Option<&mut DownloadItemCallback>) {
     let live = Some((tab, item.id()));
-    let Some(id) = downloads(|d| {
+    let Some((id, hold)) = downloads(|d| {
         let e = d.entries.iter_mut().find(|e| e.live == live)?;
+        let mut hold = None;
+        if item.is_in_progress() != 0 {
+            e.waking = false;
+            if e.stage == Stage::Broken {
+                e.stage = Stage::Active;
+            }
+            // Before it has a file, Chromium collects the data elsewhere.
+            let wanted = e.stage != Stage::Active;
+            if !e.record.path.is_empty() && wanted != (item.is_paused() != 0) {
+                hold = Some(wanted);
+            }
+        }
+        if item.is_interrupted() != 0 && item.received_bytes() > 0 {
+            e.part = item.received_bytes();
+        }
         e.record.bytes = item.received_bytes();
         e.total = item.total_bytes();
         e.speed = item.current_speed();
         if let Some(callback) = &callback {
             e.control = Some((*callback).clone());
         }
-        Some(e.record.id)
+        Some((e.record.id, hold))
     }) else {
         return;
     };
@@ -421,22 +520,60 @@ fn update(tab: TabId, item: &DownloadItem, callback: Option<&mut DownloadItemCal
     } else if item.is_canceled() != 0 {
         finish(id, DownloadState::Cancelled, "");
     } else if item.is_interrupted() != 0 {
-        // Chromium would keep the part it has for a later attempt.
+        let reason = item.interrupt_reason().get_raw();
+        if can_continue(reason) && entry(id, |e| e.control.is_some()) == Some(true) {
+            return broke(id, describe(reason));
+        }
+        // Chromium would keep the part it has.
         if let Some(callback) = callback {
             callback.cancel();
         }
-        finish(
-            id,
-            DownloadState::Failed,
-            describe(item.interrupt_reason().get_raw()),
-        );
+        finish(id, DownloadState::Failed, describe(reason));
     } else {
+        match (hold, callback) {
+            (Some(true), Some(callback)) => callback.pause(),
+            (Some(false), Some(callback)) => callback.resume(),
+            _ => (),
+        }
         changed();
     }
 }
 
+/// The part that arrived stays until the user resumes or cancels. One that
+/// waits anyway keeps waiting.
+fn broke(id: i64, reason: &'static str) {
+    let Some(Some((name, tab))) = entry(id, |e| {
+        e.waking = false;
+        e.speed = 0;
+        e.is(Stage::Active).then(|| {
+            e.stage = Stage::Broken;
+            e.reason = reason;
+            (short(&e.name), e.live.map(|l| l.0))
+        })
+    }) else {
+        return;
+    };
+    tell(
+        tab,
+        format!("{name} stopped: {reason}. You can resume it."),
+        Some(panel::Act::Downloads),
+    );
+    advance();
+    changed();
+}
+
+/// Chromium leaves the part of a file whose connection broke. Another size means
+/// that it is not that part. Whether nothing is left to do.
+fn discard(path: &Path, size: i64) -> bool {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() as i64 == size => std::fs::remove_file(path).is_ok(),
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
 fn finish(id: i64, to: DownloadState, reason: &'static str) {
-    let Some(Some((name, path, tab))) = entry(id, |e| {
+    let Some(Some((name, path, tab, part))) = entry(id, |e| {
         if e.record.state != DownloadState::Running {
             return None;
         }
@@ -445,10 +582,15 @@ fn finish(id: i64, to: DownloadState, reason: &'static str) {
         e.reason = reason;
         e.waiting = None;
         e.control = None;
-        Some((short(&e.name), PathBuf::from(&e.record.path), tab))
+        let path = PathBuf::from(&e.record.path);
+        Some((short(&e.name), path, tab, e.part))
     }) else {
         return;
     };
+    if to != DownloadState::Done && part > 0 && !discard(&path, part) {
+        let path = path.clone();
+        ui::post_after(ui::Cmd::call(move || _ = discard(&path, part)), RELEASE_MS);
+    }
     release(path);
     save(id);
     match to {
@@ -464,10 +606,124 @@ fn finish(id: i64, to: DownloadState, reason: &'static str) {
         ),
         _ => (),
     }
+    advance();
+    changed();
+}
+
+// ---- Queue ----
+
+fn full() -> bool {
+    let limit = state(|s| s.prefs.downloads_at_once);
+    count(|e| e.is(Stage::Active)) >= limit.into()
+}
+
+/// Start what waited longest while there is room.
+fn advance() {
+    while !full() {
+        let next = downloads(|d| {
+            let waiting = d.entries.iter().rev().find(|e| e.is(Stage::Queued));
+            waiting.map(|e| e.record.id)
+        });
+        let Some(id) = next else { return };
+        wake(id);
+    }
+}
+
+fn wake(id: i64) {
+    // CEF may report before this returns.
+    let control = entry(id, |e| {
+        e.stage = Stage::Active;
+        e.reason = "";
+        e.waking = e.control.is_some();
+        e.control.clone()
+    });
+    let Some(control) = control.flatten() else {
+        return;
+    };
+    control.resume();
+    let look = move || {
+        if entry(id, |e| e.waking && e.is(Stage::Active)) == Some(true) {
+            let control = entry(id, |e| e.control.clone()).flatten();
+            finish(id, DownloadState::Failed, "it cannot be continued");
+            if let Some(control) = control {
+                control.cancel();
+            }
+        }
+    };
+    ui::post_after(ui::Cmd::call(look), WAKE_MS);
+}
+
+fn pause(id: i64) {
+    let control = entry(id, |e| {
+        if !e.is(Stage::Active) && !e.is(Stage::Queued) {
+            return None;
+        }
+        e.stage = Stage::Paused;
+        e.waking = false;
+        e.speed = 0;
+        e.control.clone()
+    });
+    // Without one, the next report pauses it.
+    if let Some(control) = control.flatten() {
+        control.pause();
+    }
+}
+
+/// Whether there is something to pause, otherwise whether to resume.
+pub fn can_pause() -> Option<bool> {
+    let pausable = count(|e| e.step() != Step::Resume);
+    (running() > 0).then_some(pausable > 0)
+}
+
+pub fn toggle_all() {
+    let Some(pausing) = can_pause() else { return };
+    let ids: Vec<_> = downloads(|d| {
+        let open = d.entries.iter_mut().filter(|e| !e.step().ended());
+        open.map(|e| {
+            if !pausing {
+                e.stage = Stage::Queued;
+            }
+            e.record.id
+        })
+        .collect()
+    });
+    if pausing {
+        ids.into_iter().for_each(pause);
+    } else {
+        advance();
+    }
+    changed();
+}
+
+pub fn choose(at: usize) {
+    state(|s| s.prefs.downloads_at_once = commands::AT_ONCE_CHOICES[at].0);
+    library::save_preferences();
+    advance();
     changed();
 }
 
 // ---- Actions ----
+
+pub fn step(id: i64, step: Step) {
+    // The list may be older than the download.
+    if entry(id, |e| e.step()) != Some(step) {
+        return;
+    }
+    match step {
+        Step::Pause => {
+            pause(id);
+            advance();
+            changed();
+        }
+        // What the user asks for does not wait for others.
+        Step::Start | Step::Resume => {
+            wake(id);
+            changed();
+        }
+        Step::Reveal => reveal(Some(id)),
+        Step::Retry => retry(id),
+    }
+}
 
 pub fn cancel(id: i64) {
     let control = entry(id, |e| e.control.clone()).flatten();
@@ -502,7 +758,7 @@ pub fn private_ended() {
     changed();
 }
 
-pub fn retry(id: i64) {
+fn retry(id: i64) {
     let Some((url, private)) = entry(id, |e| (e.record.url.clone(), e.private)) else {
         return;
     };
@@ -588,7 +844,10 @@ pub fn clear() {
 pub struct Line {
     pub id: i64,
     pub text: String,
-    pub state: DownloadState,
+    pub step: Step,
+    /// How much of it is there, if it has not ended and the size is known.
+    pub share: Option<f32>,
+    pub tone: Role,
 }
 
 fn size(bytes: i64) -> String {
@@ -601,21 +860,43 @@ fn size(bytes: i64) -> String {
     }
 }
 
-pub fn lines(query: &str) -> Vec<Line> {
+fn left(seconds: i64) -> String {
+    match seconds {
+        s if s < 60 => format!("{} s left", s.max(1)),
+        s if s < 3600 => format!("{} min left", s / 60),
+        s if s < 48 * 3600 => format!("{} h {} min left", s / 3600, s % 3600 / 60),
+        s => format!("{} days left", s / 86400),
+    }
+}
+
+pub fn lines(query: &str, kind: Option<FileKind>) -> Vec<Line> {
     let query = query.to_lowercase();
     downloads(|d| {
         let fits = |e: &&Entry| {
-            query.split_whitespace().all(|w| {
-                e.name.to_lowercase().contains(w) || e.record.url.to_lowercase().contains(w)
-            })
+            kind.is_none_or(|k| FileKind::of(&e.name) == k)
+                && query.split_whitespace().all(|w| {
+                    e.name.to_lowercase().contains(w) || e.record.url.to_lowercase().contains(w)
+                })
         };
         let lines = d.entries.iter().filter(fits).map(|e| {
             let bytes = size(e.record.bytes);
+            let known = e.record.state == DownloadState::Running && e.total > 0;
+            let part = if known {
+                format!("{bytes} of {}", size(e.total))
+            } else {
+                bytes.clone()
+            };
             let status = match e.record.state {
-                DownloadState::Running if e.total > 0 => {
-                    format!("{bytes} of {}, {}/s", size(e.total), size(e.speed))
-                }
-                DownloadState::Running => format!("{bytes}, {}/s", size(e.speed)),
+                DownloadState::Running => match e.stage {
+                    Stage::Active if known && e.speed > 0 => {
+                        let rest = left((e.total - e.record.bytes) / e.speed);
+                        format!("{part}, {}/s, {rest}", size(e.speed))
+                    }
+                    Stage::Active => format!("{part}, {}/s", size(e.speed)),
+                    Stage::Queued => format!("waiting, {part}"),
+                    Stage::Paused => format!("paused at {part}"),
+                    Stage::Broken => format!("stopped at {part}: {}", e.reason),
+                },
                 DownloadState::Done => bytes,
                 DownloadState::Cancelled => "cancelled".into(),
                 DownloadState::Failed if e.reason.is_empty() => "not finished".into(),
@@ -629,7 +910,13 @@ pub fn lines(query: &str) -> Vec<Line> {
             Line {
                 id: e.record.id,
                 text: format!("{private}{}  \u{2014}  {status}{host}", e.name),
-                state: e.record.state,
+                step: e.step(),
+                share: known.then(|| (e.record.bytes as f32 / e.total as f32).clamp(0.0, 1.0)),
+                tone: match e.stage {
+                    Stage::Active => Role::Accent,
+                    Stage::Broken => Role::Warning,
+                    _ => Role::Quiet,
+                },
             }
         });
         lines.collect()

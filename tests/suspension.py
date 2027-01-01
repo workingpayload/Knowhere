@@ -149,7 +149,12 @@ while ($line=[Console]::In.ReadLine()) {
     $ok='none'
     if ($verb -eq 'names') { $ok=($found | ForEach-Object { $_.Current.Name }) -join '|' }
     elseif ($found.Count) {
-      if ($verb -eq 'press') { $found[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+      if ($verb -eq 'press') {
+        # Menu entries with a mark can only be toggled.
+        $p=$null
+        if ($found[0].TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$p)) { $p.Invoke() }
+        else { $found[0].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+      }
       else { $found[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('text') }
       $ok='yes'
     }

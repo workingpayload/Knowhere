@@ -39,7 +39,8 @@ These are observed checks of the real window with a disposable profile and a loo
 **Downloads**
 
 - A download ends when its tab closes. The browser asks first.
-- Downloads cannot continue after a restart, and at most 20 run at once.
+- Downloads cannot continue after a restart, and at most 20 can be unfinished at once.
+- A download continues where it stopped only if the server supports this. Otherwise it starts again or fails.
 - Files are not scanned by this browser. The question for programs goes by the file extension.
 - The question for files sent without encryption was not tested with a public site.
 

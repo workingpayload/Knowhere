@@ -66,6 +66,8 @@ pub struct Preferences {
     pub sleep: Sleep,
     /// Ask once a day whether there is a new version.
     pub check_updates: bool,
+    /// More than these wait.
+    pub downloads_at_once: u8,
 }
 
 impl Default for Preferences {
@@ -83,6 +85,7 @@ impl Default for Preferences {
             vertical_tabs: false,
             sleep: Sleep::default(),
             check_updates: true,
+            downloads_at_once: 3,
         }
     }
 }
@@ -93,7 +96,10 @@ impl Preferences {
             None => Self::default(),
             Some(raw) => serde_json::from_str(&raw).map_err(|_| io::ErrorKind::InvalidData)?,
         };
-        if !(640..=16384).contains(&prefs.width) || !(400..=16384).contains(&prefs.height) {
+        if !(640..=16384).contains(&prefs.width)
+            || !(400..=16384).contains(&prefs.height)
+            || !(1..=20).contains(&prefs.downloads_at_once)
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let nav = prefs.navigation().map_err(|_| io::ErrorKind::InvalidData)?;
@@ -254,6 +260,7 @@ mod tests {
             r#"{"search_url":"http://example.org"}"#,
             r#"{"width":2}"#,
             r#"{"theme":"pink"}"#,
+            r#"{"downloads_at_once":0}"#,
             "{",
         ] {
             write_preferences(&dir, bad).unwrap();

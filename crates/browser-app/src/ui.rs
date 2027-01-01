@@ -343,10 +343,14 @@ fn button(w: &Window, id: i32) {
         RESOURCES => return browse::toggle(w, browse::Kind::Resources),
         UNLOAD => return sleep::unload_others(),
         SLEEP..=258 => return sleep::choose((id - SLEEP) as usize),
+        AT_ONCE..=266 => return downloads::choose((id - AT_ONCE) as usize),
+        KIND..=317 => return browse::choose_kind(w, (id - KIND) as usize),
         PALETTE => return palette::toggle(),
         GROUP_RENAME => return palette::name_group(),
         NEXT_AREA | PREVIOUS_AREA => return keys::next_area(w, id == NEXT_AREA),
         browse::FIRST | browse::SECOND => return browse::top(w, id),
+        browse::KINDS => return kinds_menu(w),
+        browse::ALL => return downloads::toggle_all(),
         browse::CLOSE => return browse::close(w),
         FIND => return find::open(w),
         FIND_NEXT | find::NEXT => return find::step(w, true),
@@ -968,6 +972,17 @@ fn menu(w: &Window) {
         tabs.iter().map(|t| t.0).collect(),
     ));
     menus::open(w, MENU, &mut model);
+}
+
+fn kinds_menu(w: &Window) {
+    let Some(mut model) = menus::model() else {
+        return;
+    };
+    let shown = browse::file_kind();
+    for (id, (kind, text)) in (KIND..).zip(super::commands::KINDS) {
+        check(&model, id, text, kind == shown);
+    }
+    menus::open(w, browse::KINDS, &mut model);
 }
 
 fn more_menu(w: &Window) {

@@ -11,9 +11,9 @@ use super::{
     ui, update,
 };
 use browser_core::{Action, Destination, TabId, WebAddress, rank};
-use browser_glass::Icon;
+use browser_glass::{Area, Icon};
 use browser_privacy::{DNS_SERVERS, Feature, Permission};
-use browser_storage::{Bookmark, DownloadState, Engine, Visit, profile_folder, profiles};
+use browser_storage::{Bookmark, Engine, FileKind, Visit, profile_folder, profiles};
 use cef::*;
 use std::cell::RefCell;
 
@@ -24,12 +24,17 @@ pub const FIRST: i32 = 303;
 pub const SECOND: i32 = 304;
 pub const CLOSE: i32 = 305;
 const LIST: i32 = 306;
+/// Which types of downloads are shown.
+pub const KINDS: i32 = 307;
+/// Pauses or resumes all downloads.
+pub const ALL: i32 = 308;
 /// Each row owns three IDs from here on, all below 1000.
 pub const ROWS: i32 = 500;
 const MAX_ROWS: usize = 150;
 const ROW: i32 = 34;
 const REFRESH_MS: i64 = 500;
 const RESOURCES_MS: i64 = 2000;
+const METER: i32 = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd)]
 pub enum Kind {
@@ -47,7 +52,7 @@ pub enum Kind {
 enum Item {
     Page(String),
     Bookmark(Bookmark),
-    Download(i64, DownloadState),
+    Download(downloads::Line),
     Engine(Engine, bool),
     /// The second button runs a command, if that is possible now.
     Command(i32, bool),
@@ -76,6 +81,10 @@ struct Browse {
     kind: Option<Kind>,
     items: Vec<Item>,
     rows: Vec<[LabelButton; 3]>,
+    /// The place for the progress in each row, only for downloads.
+    meters: Vec<LabelButton>,
+    /// None shows all.
+    files: Option<FileKind>,
     /// Answers to earlier questions are ignored.
     serial: u64,
     /// The row to focus once the list was rebuilt.
@@ -107,6 +116,8 @@ pub fn build(w: &Window) -> Option<()> {
     let controls = [
         View::from(&title),
         View::from(&entry),
+        View::from(&panel::action(KINDS, "", "")?),
+        View::from(&panel::action(ALL, "", "")?),
         View::from(&panel::action(FIRST, "", "")?),
         View::from(&panel::action(SECOND, "", "")?),
         View::from(&theme::icon(CLOSE, "Close this list", 32, 32)?),
@@ -121,6 +132,8 @@ fn draw_head(c: &mut Canvas, w: &Window, holder: &Panel) -> Option<()> {
     let adds = browse(|b| matches!(b.kind, Some(Kind::Engines | Kind::Profiles)));
     c.text(&ui::label(w, TITLE)?);
     c.entry(&query(w)?, if adds { Icon::Plus } else { Icon::Search });
+    c.action(&ui::label(w, KINDS)?, browse(|b| b.files.is_some()));
+    c.action(&ui::label(w, ALL)?, false);
     c.action(&ui::label(w, FIRST)?, adds);
     c.action(&ui::label(w, SECOND)?, false);
     c.icon(&ui::label(w, CLOSE)?, Icon::Close, 15.0, Role::Text);
@@ -144,11 +157,30 @@ fn draw_row(c: &mut Canvas, _: &Window, row: &Panel) -> Option<()> {
         strength = strength.max(lift(b)).max(focus);
     }
     let area = c.whole();
-    c.row(area, used, strength, main.has_focus() == 1)?;
+    let apart = c.row(area, used, strength, main.has_focus() == 1);
     c.answer(&second, c.area(&second).inset(2.0));
     c.answer(&remove, c.area(&remove).inset(2.0));
-    Some(())
+    let progress = browse(|b| match b.items.get(at)? {
+        Item::Download(line) => Some((b.meters.get(at)?.clone(), line.share?, line.tone)),
+        _ => None,
+    });
+    if let Some((meter, share, tone)) = progress {
+        let area = c.area(&meter);
+        let track = Area::new(
+            area.x + 6.0,
+            area.y + area.h / 2.0 - 3.0,
+            area.w - 12.0,
+            6.0,
+        );
+        c.flat(track, 3.0, theme::rgb(Role::Quiet), 0.28);
+        // Never narrower than its round ends.
+        let done = Area::new(track.x, track.y, (track.w * share).max(track.h), track.h);
+        c.flat(done, 3.0, theme::rgb(tone), 1.0);
+        return Some(());
+    }
+    apart
 }
+
 /// Release the views before their window goes away.
 pub fn end() {
     drop(browse(std::mem::take));
@@ -173,6 +205,7 @@ pub fn open(w: &Window, kind: Kind) {
     drop(browse(|b| {
         b.kind = Some(kind);
         b.focus = None;
+        b.files = None;
         std::mem::replace(&mut b.meter, meter)
     }));
     let (title, hint, first, second) = match kind {
@@ -213,6 +246,7 @@ pub fn open(w: &Window, kind: Kind) {
             b.set_accessible_name(Some(&CefString::from(format!("{title}: {text}").as_str())));
         }
     }
+    head(w);
     if let Some(view) = w.view_for_id(PANEL) {
         view.set_visible(1);
     }
@@ -224,6 +258,37 @@ pub fn open(w: &Window, kind: Kind) {
     }
     fill(Vec::new(), "");
     glass::draw(w);
+    reload();
+}
+
+/// The buttons that only downloads have.
+fn head(w: &Window) {
+    let (shown, files) = browse(|b| (b.kind == Some(Kind::Downloads), b.files));
+    let all = downloads::can_pause().filter(|_| shown);
+    if let Some(b) = ui::label(w, ALL) {
+        let text = if all == Some(false) {
+            "Resume all"
+        } else {
+            "Pause all"
+        };
+        b.set_visible(all.is_some().into());
+        ui::say(&b, text, &format!("Downloads: {text}"));
+    }
+    if let Some(b) = ui::label(w, KINDS) {
+        let text = commands::KINDS.iter().find(|k| k.0 == files);
+        let text = text.map_or("", |k| k.1);
+        b.set_visible(shown.into());
+        ui::say(&b, text, &format!("Show these downloads: {text}"));
+    }
+}
+
+pub fn file_kind() -> Option<FileKind> {
+    browse(|b| b.files)
+}
+
+pub fn choose_kind(w: &Window, at: usize) {
+    browse(|b| b.files = commands::KINDS[at].0);
+    head(w);
     reload();
 }
 
@@ -270,6 +335,9 @@ pub fn counted() {
 
 pub fn downloads_changed() {
     if browse(|b| b.kind) == Some(Kind::Downloads) {
+        if let Some(w) = state(|s| s.window.clone()) {
+            head(&w);
+        }
         reload();
     }
 }
@@ -313,19 +381,16 @@ pub fn reload() {
             });
         }),
         Kind::Downloads => {
-            let lines = downloads::lines(&text).into_iter();
+            let lines = downloads::lines(&text, file_kind()).into_iter();
             let rows = lines.map(|line| Row {
-                item: Item::Download(line.id, line.state),
-                text: line.text,
-                second: match line.state {
-                    DownloadState::Running => "Cancel",
-                    DownloadState::Done => "Show in folder",
-                    _ => "Try again",
+                text: line.text.clone(),
+                second: line.step.text(),
+                remove: if line.step.ended() {
+                    "Remove from the list. The file stays"
+                } else {
+                    "Cancel this download"
                 },
-                remove: match line.state {
-                    DownloadState::Running => "",
-                    _ => "Remove from the list. The file stays",
-                },
+                item: Item::Download(line),
             });
             answer(Some(rows.collect()), "No downloads");
         }
@@ -486,6 +551,10 @@ fn settings() -> Vec<Row> {
     let resting = state(|s| s.prefs.sleep);
     for (id, (value, _)) in (commands::SLEEP..).zip(commands::SLEEP_CHOICES) {
         choose(id, resting == value);
+    }
+    let at_once = state(|s| s.prefs.downloads_at_once);
+    for (id, (value, _)) in (commands::AT_ONCE..).zip(commands::AT_ONCE_CHOICES) {
+        choose(id, at_once == value);
     }
     for (id, (value, _)) in (commands::WEBRTC..).zip(commands::WEBRTC_CHOICES) {
         choose(id, webrtc == value);
@@ -884,13 +953,16 @@ fn fill(mut rows: Vec<Row>, none: &str) {
         ""
     };
     let views = browse(|b| b.rows.clone());
-    let same = views.len() == rows.len() && !rows.is_empty() && !more;
+    // Only the rows of downloads have a place for the progress.
+    let measured = browse(|b| (b.kind == Some(Kind::Downloads)) != b.meters.is_empty());
+    let same = views.len() == rows.len() && !rows.is_empty() && !more && measured;
     let views = if same {
         views
     } else {
         let focused = w.focused_view().map_or(0, |v| v.id());
         browse(|b| {
             b.rows.clear();
+            b.meters.clear();
             if (ROWS..commands::TAB_BASE).contains(&focused) && b.focus.is_none() {
                 b.focus = Some((focused - ROWS) as usize / 3);
             }
@@ -976,7 +1048,8 @@ fn make(list: &Panel, count: usize, note: &str) -> Option<Vec<[LabelButton; 3]>>
         }));
         Some(b)
     };
-    let mut rows = Vec::new();
+    let measured = browse(|b| b.kind) == Some(Kind::Downloads);
+    let (mut rows, mut meters) = (Vec::new(), Vec::new());
     for at in 0..count as i32 {
         let id = ROWS + at * 3;
         let main = part(id, Role::Text, 1)?;
@@ -993,7 +1066,15 @@ fn make(list: &Panel, count: usize, note: &str) -> Option<Vec<[LabelButton; 3]>>
             b.set_insets(Some(&Insets::default()));
         }
         dress(&remove);
-        let views = [View::from(&main), View::from(&second), View::from(&remove)];
+        let mut views = vec![View::from(&main)];
+        if measured {
+            let meter = part(0, Role::Quiet, METER)?;
+            meter.set_focusable(0);
+            meter.set_enabled(0);
+            views.push(View::from(&meter));
+            meters.push(meter);
+        }
+        views.extend([View::from(&second), View::from(&remove)]);
         let line = panel::line(&views, 0, Insets::default(), 0)?;
         let line = glass::cover(&line, Role::Raised, Fit::Bar(ROW), draw_row)?;
         list.add_child_view(Some(&mut View::from(&line)));
@@ -1009,6 +1090,7 @@ fn make(list: &Panel, count: usize, note: &str) -> Option<Vec<[LabelButton; 3]>>
         }));
         list.add_child_view(Some(&mut View::from(&b)));
     }
+    browse(|b| b.meters = meters);
     Some(rows)
 }
 
@@ -1213,10 +1295,9 @@ enum Do {
     NewTab(String),
     Forget(String),
     Unmark(Bookmark),
-    Cancel(i64),
-    Reveal(i64),
-    Retry(i64),
-    Unlist(i64),
+    /// The button of a download, and the one that removes it.
+    Step(i64, downloads::Step),
+    Unlist(i64, downloads::Step),
     Use(Engine),
     Drop(Engine),
     Run(i32),
@@ -1240,10 +1321,8 @@ pub fn press(w: &Window, id: i32) {
             (Item::Page(_) | Item::Bookmark(_), 1) => Do::NewTab(url.to_owned()),
             (Item::Page(url), _) => Do::Forget(url.clone()),
             (Item::Bookmark(b), _) => Do::Unmark(b.clone()),
-            (Item::Download(id, DownloadState::Running), 1) => Do::Cancel(*id),
-            (Item::Download(id, DownloadState::Done), 1) => Do::Reveal(*id),
-            (Item::Download(id, _), 1) => Do::Retry(*id),
-            (Item::Download(id, _), 2) => Do::Unlist(*id),
+            (Item::Download(line), 1) => Do::Step(line.id, line.step),
+            (Item::Download(line), 2) => Do::Unlist(line.id, line.step),
             (Item::Download(..), _) => return None,
             (Item::Engine(e, _), 0 | 1) => Do::Use(e.clone()),
             (Item::Engine(e, _), _) => Do::Drop(e.clone()),
@@ -1281,10 +1360,9 @@ pub fn press(w: &Window, id: i32) {
         }
         Do::Forget(url) => library::forget_page(url),
         Do::Unmark(bookmark) => library::remove_bookmark(bookmark),
-        Do::Cancel(id) => downloads::cancel(id),
-        Do::Reveal(id) => downloads::reveal(Some(id)),
-        Do::Retry(id) => downloads::retry(id),
-        Do::Unlist(id) => downloads::remove(id),
+        Do::Step(id, step) => downloads::step(id, step),
+        Do::Unlist(id, step) if step.ended() => downloads::remove(id),
+        Do::Unlist(id, _) => downloads::cancel(id),
         Do::Use(engine) => use_engine(&engine),
         Do::Run(id) => {
             ui::post(ui::Cmd::Button(id));

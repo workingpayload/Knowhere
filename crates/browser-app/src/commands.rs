@@ -4,7 +4,7 @@
 use super::{shield, state, update};
 use browser_core::{Tab, WebAddress};
 use browser_privacy::{DNS_SERVERS, Dns, Feature, Permission, WebRtc};
-use browser_storage::{Sleep, Theme};
+use browser_storage::{FileKind, Sleep, Theme};
 
 pub const BACK: i32 = 1;
 pub const FORWARD: i32 = 2;
@@ -88,7 +88,7 @@ pub const VERTICAL: i32 = 138;
 pub const NEXT_AREA: i32 = 139;
 pub const ENGINE: i32 = 140; // One for each search engine, through 179.
 // Suggestions use 200 through 205, the palette 210 through 218, the arrow keys
-// 230 through 235, the list 300 through 306, the find bar 320
+// 230 through 235, the list 300 through 308, the find bar 320
 // through 325, and the rows of the list 500 through 949.
 pub const PREVIOUS_AREA: i32 = 180;
 pub const THEME: i32 = 181; // One for each theme, through 183.
@@ -109,6 +109,8 @@ pub const UNLOAD: i32 = 259;
 pub const RESOURCES: i32 = 260;
 pub const VERSION: i32 = 261;
 pub const CHECK_UPDATES: i32 = 262;
+pub const AT_ONCE: i32 = 263; // One for each choice, through 266.
+pub const KIND: i32 = 310; // All files, then one for each kind, through 317.
 pub const JOIN: i32 = 330; // One for each group in the menu, through 393.
 pub const CHIP: i32 = 400; // One for each group among the tabs, through 463.
 pub const SPLIT_WITH: i32 = 465; // One for each tab in the menu, through 499.
@@ -155,6 +157,23 @@ pub const SLEEP_CHOICES: [(Sleep, &str); 3] = [
         Sleep::Unload,
         "pause after 5 minutes, unload after an hour and load again when selected",
     ),
+];
+/// As many as can run at all.
+pub const AT_ONCE_CHOICES: [(u8, &str); 4] = [
+    (1, "one"),
+    (3, "three"),
+    (5, "five"),
+    (20, "all that were started"),
+];
+pub const KINDS: [(Option<FileKind>, &str); 8] = [
+    (None, "All types"),
+    (Some(FileKind::Video), "Video"),
+    (Some(FileKind::Audio), "Audio"),
+    (Some(FileKind::Picture), "Pictures"),
+    (Some(FileKind::Document), "Documents"),
+    (Some(FileKind::Archive), "Archives"),
+    (Some(FileKind::Program), "Programs"),
+    (Some(FileKind::Other), "Other files"),
 ];
 pub const PERMISSIONS: [&str; 8] = [
     "Location",
@@ -291,6 +310,10 @@ const LISTED: &[i32] = &[
     SLEEP,
     SLEEP + 1,
     SLEEP + 2,
+    AT_ONCE,
+    AT_ONCE + 1,
+    AT_ONCE + 2,
+    AT_ONCE + 3,
     SAVE_HISTORY,
     VERSION,
     CHECK_UPDATES,
@@ -429,6 +452,10 @@ pub fn name(id: i32) -> String {
         SLEEP..=258 => format!(
             "Tabs in the background: {}",
             SLEEP_CHOICES[(id - SLEEP) as usize].1
+        ),
+        AT_ONCE..=266 => format!(
+            "Downloads at the same time: {}",
+            AT_ONCE_CHOICES[(id - AT_ONCE) as usize].1
         ),
         DNS_SERVER..=244 => {
             let (name, url) = DNS_SERVERS[(id - DNS_SERVER) as usize];

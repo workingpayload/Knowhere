@@ -57,6 +57,50 @@ pub fn is_program(name: &str) -> bool {
     !extension.is_empty() && PROGRAMS.contains(&format!(" {extension} "))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Video,
+    Audio,
+    Picture,
+    Document,
+    Archive,
+    Program,
+    Other,
+}
+
+impl FileKind {
+    pub const ALL: [Self; 7] = [
+        Self::Video,
+        Self::Audio,
+        Self::Picture,
+        Self::Document,
+        Self::Archive,
+        Self::Program,
+        Self::Other,
+    ];
+
+    /// Only to sort a list. Whether a file is dangerous is up to `is_program`.
+    pub fn of(name: &str) -> Self {
+        let extension = name.rsplit_once('.').map_or("", |n| n.1);
+        match extension.trim_end().to_lowercase().as_str() {
+            "mp4" | "m4v" | "mkv" | "webm" | "mov" | "avi" | "wmv" | "mpg" | "mpeg" | "ogv"
+            | "3gp" | "flv" => Self::Video,
+            "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "oga" | "opus" | "wma" | "mid" => {
+                Self::Audio
+            }
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" | "tif" | "tiff"
+            | "heic" | "ico" | "psd" => Self::Picture,
+            "pdf" | "txt" | "md" | "rtf" | "csv" | "epub" | "doc" | "docx" | "docm" | "odt"
+            | "xls" | "xlsx" | "xlsm" | "ods" | "ppt" | "pptx" | "pptm" | "odp" => Self::Document,
+            "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "cab" => {
+                Self::Archive
+            }
+            _ if is_program(name) => Self::Program,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// The extension includes its dot.
 fn split(name: &str) -> (&str, &str) {
     match name.rfind('.') {
@@ -129,6 +173,19 @@ mod tests {
         }
         for name in ["a.pdf", "exe", "exe.txt", "a b.zip"] {
             assert!(!is_program(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn files_are_sorted_by_their_last_extension() {
+        for (name, kind) in [
+            ("film.zip.MP4", FileKind::Video),
+            ("report.docm", FileKind::Document),
+            ("a.tar.gz", FileKind::Archive),
+            ("setup.exe  ", FileKind::Program),
+            ("pdf", FileKind::Other),
+        ] {
+            assert_eq!(FileKind::of(name), kind, "{name}");
         }
     }
 

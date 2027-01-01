@@ -63,7 +63,7 @@ The menu button at the right end of the toolbar offers the same actions, bookmar
 - **History** covers regular tabs and is kept for 90 days. "Save history" turns it and the download list off.
 - **Bookmarks** use the HTML format that other browsers read and write. A bookmark made in a private tab is saved.
 - **Suggestions** in the address bar come only from your history and bookmarks, also in private tabs. Nothing you type is sent anywhere before you press Enter.
-- **Downloads** go to the Windows Downloads folder under a safe, unused name. The browser never opens them. It asks before saving programs, scripts, installers, disk images and similar risky types, and files sent without encryption. A private download is not listed after the private tabs close, but its file stays.
+- **Downloads** go to the Windows Downloads folder under a safe, unused name. The browser never opens them. It asks before saving programs, scripts, installers, disk images and similar risky types, and files sent without encryption. Three run at the same time and the others wait, which the settings can change. You can pause and resume them, also after the connection broke, until the browser or their tab closes. A private download is not listed after the private tabs close, but its file stays.
 - **Search engines** need an HTTPS address that ends with a parameter for the words, such as `https://example.org/find?q=%s`.
 - **Zoom** is remembered per site for regular tabs.
 

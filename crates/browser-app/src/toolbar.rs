@@ -231,12 +231,12 @@ pub fn show_star(w: &Window, enabled: bool, on: bool) {
     look(|l| l.starred = on);
 }
 
-/// The menu button counts running downloads.
+/// The menu button counts the downloads that are not finished.
 pub fn show_running(w: &Window) {
     let Some(b) = label(w, MORE) else { return };
     let (text, name) = match downloads::running() {
         0 => (String::new(), "Menu".into()),
-        n => (n.to_string(), format!("Menu, downloads running: {n}")),
+        n => (n.to_string(), format!("Menu, downloads not finished: {n}")),
     };
     theme::fix(&b, if text.is_empty() { HIGH } else { 56 }, HIGH);
     say(&b, &text, &name);

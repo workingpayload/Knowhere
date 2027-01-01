@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Downloads can be paused and resumed, one by one or all together. If the connection breaks, the part that arrived is kept and the download can go on from there, as long as the server allows it.
+- Three downloads run at the same time and the others wait. Settings offer one, three, five or all, and "Start now" starts a waiting one at once.
+- The download list shows a progress bar and the time left, and can show one type of file.
+
 ## 0.2.0, pre-release, 2027-01-01
 
 - Gave the window a new look: glass bars, tabs, lists and menus above a soft light. The light takes the color of the current site's icon and has its own color for private tabs. Colors that say something about security never follow the site. Plain colors replace the glass when transparency is off in Windows or a high contrast theme is on.
