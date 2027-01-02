@@ -65,7 +65,7 @@ These times are goals, not promises. They count from the day a CEF build with th
 | Hostile website | Run code, read other sites, fake an address or question | Covered by the measures above. Depends on a current Chromium, which this build does not have. |
 | Hostile or hacked network | Read or change traffic | Covered for HTTPS. HTTP pages can be read and changed, and are opened only after a question unless the site was excepted. |
 | Tracker | Recognize the user | Reduced, not prevented. See [Level 7](docs/LEVEL7.md). |
-| Hostile filter list | Run code in pages | Limited. Rules can hide or block, and scriptlets come from a fixed set of four. A list can still break pages. |
+| Hostile filter list | Run code in pages | Limited. Rules can hide or block, and scriptlets come from a fixed set of five. A list can still break pages. |
 | Sender of a file | Get it executed | A question and the Windows mark. A user who saves and opens it anyway is not protected. |
 | Someone with a copy of the disk | Read the profile | Cookies are encrypted for the Windows account. History, bookmarks, the session and site choices are not encrypted. |
 | Dependency or build server | Slip in code | Versions are pinned in lockfiles. A second build elsewhere can be compared file by file. The key for updates is never on a build server. |

@@ -109,7 +109,7 @@ The Shield button shows how many requests were blocked on the current page. Its 
 
 | Switch | Effect |
 | --- | --- |
-| Block ads | Uses EasyList and your custom rules |
+| Block ads | Uses EasyList, built-in rules for YouTube and your custom rules |
 | Block trackers | Uses EasyPrivacy |
 | Block third-party cookies | Other sites embedded in a page get no cookies |
 | Use encrypted connections first | Loads HTTP addresses over HTTPS. If that fails, asks before loading the page without encryption. |
@@ -143,7 +143,7 @@ The shield keeps its files in `%LOCALAPPDATA%\Knowhere\Filters`:
 | `list.txt`, `trackers.txt` and their `.previous.txt` copies | Current lists and the ones before them |
 | `engine.dat`, `trackers.dat` | Compiled rules, rebuilt when needed |
 
-Site choices are stored in `settings.json` and show that you visited those sites. Some ads and trackers will remain. See the limitations of the [ad blocker](docs/LEVEL3.md) and the [privacy shield](docs/LEVEL4.md).
+Site choices are stored in `settings.json` and show that you visited those sites. On YouTube, a video may start up to about 30 seconds late in place of an ad, and a change by YouTube can bring ads back. Some ads and trackers will remain. See the limitations of the [ad blocker](docs/LEVEL3.md) and the [privacy shield](docs/LEVEL4.md).
 
 ## Advanced privacy
 

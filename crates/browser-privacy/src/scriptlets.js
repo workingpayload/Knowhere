@@ -25,6 +25,8 @@ function setConstant(chain, raw) {
             configurable: true, enumerable: true,
             get: () => current,
             set(next) {
+                // Another rule may watch a different part of the same object.
+                old?.set?.call(owner, next);
                 current = next;
                 if (next instanceof Object) trap(next, rest);
             },
@@ -67,12 +69,33 @@ function noSetTimeoutIf(needle) {
         },
     });
 }
+// The argument matches the player only while it shows an ad.
+function skipPlayerAds(selector) {
+    if (!selector) return;
+    const hidden = new WeakMap();
+    const look = ({ target }) => {
+        if (!(target instanceof HTMLVideoElement)) return;
+        if (!target.closest(selector)) {
+            // The player uses the same element for the video itself.
+            if (hidden.has(target)) target.style.opacity = hidden.get(target);
+            hidden.delete(target);
+            return;
+        }
+        if (!hidden.has(target)) hidden.set(target, target.style.opacity);
+        target.style.opacity = '0';
+        const end = target.duration - 0.1;
+        if (Number.isFinite(end) && target.currentTime < end - 0.1) target.currentTime = end;
+    };
+    for (const type of ['loadedmetadata', 'durationchange', 'playing', 'timeupdate', 'emptied'])
+        document.addEventListener(type, look, true);
+}
 
 const calls = {
     'set-constant': setConstant,
     'abort-on-property-read': abortOnPropertyRead,
     'abort-on-property-write': abortOnPropertyWrite,
     'no-setTimeout-if': noSetTimeoutIf,
+    'skip-player-ads': skipPlayerAds,
 };
 const hostOf = (origin) => {
     try { return new URL(origin).hostname; } catch { return ''; }

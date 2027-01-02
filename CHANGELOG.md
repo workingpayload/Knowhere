@@ -5,6 +5,8 @@
 - Downloads can be paused and resumed, one by one or all together. If the connection breaks, the part that arrived is kept and the download can go on from there, as long as the server allows it.
 - Three downloads run at the same time and the others wait. Settings offer one, three, five or all, and "Start now" starts a waiting one at once.
 - The download list shows a progress bar and the time left, and can show one type of file.
+- Video ads on YouTube are removed from the first page and jumped over in later videos. Before, the first videos after a start usually had ads. YouTube can still hold back a video for up to about 30 seconds in place of an ad.
+- Several `set-constant` rules for the same object now all apply. Before, only the last one did.
 
 ## 0.2.0, pre-release, 2027-01-01
 

@@ -3,12 +3,24 @@ use serde::Serialize;
 const MAX_RULES: usize = 5000;
 
 /// Lists can only name these scriptlets. They cannot supply code.
-const NAMES: [(&str, &[&str]); 4] = [
+const NAMES: [(&str, &[&str]); 5] = [
     ("set-constant", &["set"]),
     ("abort-on-property-read", &["aopr"]),
     ("abort-on-property-write", &["aopw"]),
     ("no-setTimeout-if", &["nostif"]),
+    ("skip-player-ads", &[]),
 ];
+
+/// YouTube sends its video ads in the same answer as the video, so blocking
+/// requests cannot stop them, and EasyList has no scriptlets. They are cut out of
+/// the first page. Later videos fetch their answer, and YouTube delays each one
+/// whose ads are missing by many seconds, so there the player jumps over the ad.
+pub(crate) const BUILT_IN: &str = "\
+youtube.com,youtube-nocookie.com,youtubekids.com##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)
+youtube.com,youtube-nocookie.com,youtubekids.com##+js(set-constant, ytInitialPlayerResponse.adSlots, undefined)
+youtube.com,youtube-nocookie.com,youtubekids.com##+js(set-constant, ytInitialPlayerResponse.playerAds, undefined)
+youtube.com,youtube-nocookie.com,youtubekids.com##+js(skip-player-ads, .ad-showing)
+";
 
 #[derive(Serialize)]
 struct Rule {
@@ -66,7 +78,7 @@ fn call(text: &str) -> Option<(&'static str, Vec<String>)> {
 }
 
 impl Scriptlets {
-    pub fn parse(lists: [&str; 2]) -> Self {
+    pub fn parse(lists: &[&str]) -> Self {
         let mut rules = Vec::new();
         let mut exceptions = Vec::new();
         for line in lists.iter().flat_map(|l| l.lines()).map(str::trim) {
@@ -133,7 +145,7 @@ mod tests {
 
     #[test]
     fn only_bundled_scriptlets_with_hosts_are_kept_and_arguments_stay_data() {
-        let s = Scriptlets::parse([
+        let s = Scriptlets::parse(&[
             "news.test,~calm.news.test##+js(set, ads.on, false)\n\
              news.test##+js(not-bundled, x)\n\
              ##+js(aopr, everywhere)\n\
@@ -159,12 +171,22 @@ mod tests {
     }
 
     #[test]
+    fn built_in_rules_are_valid_and_can_be_switched_off() {
+        let s = Scriptlets::parse(&[BUILT_IN]);
+        assert_eq!(s.0.len(), BUILT_IN.lines().count());
+        assert!(s.0.iter().all(|r| r.on.len() == 3));
+        assert_eq!(s.0[3].args.len(), 1);
+        let s = Scriptlets::parse(&[BUILT_IN, "youtube.com#@#+js()"]);
+        assert!(s.0.iter().all(|r| r.off == ["youtube.com"]));
+    }
+
+    #[test]
     fn exceptions_from_any_list_apply() {
         let list = "a.test,b.test##+js(set, x, 1)\nb.test##+js(aopr, y)\n";
-        let s = Scriptlets::parse([list, "b.test#@#+js(set, x, 1)\n"]);
+        let s = Scriptlets::parse(&[list, "b.test#@#+js(set, x, 1)\n"]);
         assert_eq!(s.0[0].off, ["b.test"]);
         assert!(s.0[1].off.is_empty());
-        let s = Scriptlets::parse([list, "b.test#@#+js()\n#@#+js(set, x, 1)\n"]);
+        let s = Scriptlets::parse(&[list, "b.test#@#+js()\n#@#+js(set, x, 1)\n"]);
         assert_eq!((s.0.len(), &*s.0[0].off), (1, &["b.test".to_owned()][..]));
     }
 }

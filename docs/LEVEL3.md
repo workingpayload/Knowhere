@@ -48,7 +48,7 @@ adblock-rust 0.14.0 and its cssparser and selectors dependencies use MPL-2.0. Ea
 - Top-level pages are never blocked. WebSocket connections are not filtered, as Level 4 testing showed.
 - `$csp`, `$removeparam`, `$popup` and `$document` exceptions have no effect. A `$redirect` rule blocks the request without supplying a replacement.
 - Cosmetic rules do not reach into shadow DOM. Only the procedural operators has-text (plain text), min-text-length and upward are supported.
-- Only four scriptlets exist: `set-constant`, `abort-on-property-read`, `abort-on-property-write` and `no-setTimeout-if`. They need a named site. The EasyList copy tested contained none, so they act only for custom rules or another list.
+- Only five scriptlets exist: `set-constant`, `abort-on-property-read`, `abort-on-property-write`, `no-setTimeout-if` and, since 0.3.0, `skip-player-ads`. They need a named site. The EasyList copy tested contained none, so they act only for the built-in YouTube rules, custom rules or another list.
 - In scriptlet rules, `name.*` matches one or two suffix labels without consulting a public suffix list.
 - `||host/path` does not match a URL with an explicit port. Use `||host^*/path`.
 - A blocked image or frame can leave an empty box. A blocked preload can be counted twice.

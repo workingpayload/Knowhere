@@ -1,4 +1,4 @@
-use crate::scriptlets::Scriptlets;
+use crate::scriptlets::{BUILT_IN, Scriptlets};
 use adblock::{
     Engine,
     cosmetic_filter_cache::ProceduralOrActionFilter,
@@ -84,7 +84,10 @@ impl Filters {
     }
 
     fn scripts(list: &str, custom: &str, pages: bool) -> Scriptlets {
-        Scriptlets::parse(if pages { [list, custom] } else { [""; 2] })
+        if !pages {
+            return Scriptlets::default();
+        }
+        Scriptlets::parse(&[BUILT_IN, list, custom])
     }
 
     /// The cache holds only the engine, so the texts are still needed.

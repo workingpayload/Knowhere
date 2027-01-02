@@ -17,7 +17,7 @@ WebSocket connections never reach `on_before_resource_load`.
 Cosmetic rules and scriptlets use the DevTools channel that CEF provides inside the process. No debugging port is opened. Each tab registers two scripts before its first page loads:
 
 - `shield.js` runs in an isolated world. It asks for the page's cosmetic rules through a binding that the page cannot see, and treats the reply as data.
-- A loader with the four built-in scriptlets runs in the page's own world. Filter lists supply names and arguments as JSON, never code. The loader chooses rules by host when a document starts, because Chromium holds back new script registrations during a navigation.
+- A loader with the five built-in scriptlets runs in the page's own world. Filter lists supply names and arguments as JSON, never code. The loader chooses rules by host when a document starts, because Chromium holds back new script registrations during a navigation. The rules for YouTube are part of the browser, because EasyList has no scriptlets. They need no downloaded list, and the same switches and exceptions apply to them.
 
 Cross-site frames are attached as separate targets and get the same scripts. When rules or choices change, scripts are replaced in every tab.
 
