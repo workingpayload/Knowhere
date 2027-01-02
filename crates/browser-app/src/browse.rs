@@ -1124,7 +1124,7 @@ fn tone(second: &LabelButton, tells: bool) {
     } else {
         (Role::Accent, Role::Disabled)
     };
-    second.set_enabled_text_colors(theme::color(on));
+    theme::recolor(second, on);
     second.set_text_color(ButtonState::DISABLED, theme::color(off));
 }
 

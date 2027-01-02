@@ -6,6 +6,8 @@
 - Three downloads run at the same time and the others wait. Settings offer one, three, five or all, and "Start now" starts a waiting one at once.
 - The download list shows a progress bar and the time left, and can show one type of file.
 - Video ads on YouTube are removed from the first page and jumped over in later videos. Before, the first videos after a start usually had ads. YouTube can still hold back a video for up to about 30 seconds in place of an ad.
+- The mark of the selected tab slides to the next one and stretches on its way, in the strip and in the column. It follows at once if you switch again, and stays still when animations are off in Windows.
+- Fixed texts that lost their color after switching tabs. "Not secure" could appear in the green of a secure connection, and the titles of other tabs in the color of the selected one.
 - Several `set-constant` rules for the same object now all apply. Before, only the last one did.
 
 ## 0.2.0, pre-release, 2027-01-01

@@ -224,7 +224,7 @@ pub fn titles(w: &Window) {
             b.set_text(Some(&CefString::from(title.as_str())));
             b.set_accessible_name(Some(&CefString::from(name.as_str())));
             b.set_tooltip_text(Some(&CefString::from(title.as_str())));
-            b.set_enabled_text_colors(theme::color(text));
+            theme::recolor(&b, text);
         }
     }
 }

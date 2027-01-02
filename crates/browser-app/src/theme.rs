@@ -5,7 +5,10 @@ use super::{browse, commands::THEMES, glass, keys, library, menus, state, system
 use browser_glass::Rgb;
 use browser_storage::Theme;
 use cef::*;
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -150,13 +153,27 @@ pub fn paint(b: &LabelButton, text: Role, back: Role) {
     }
 }
 
+thread_local! {
+    /// The colors of texts that changed since their buttons were made, by ID.
+    static TEXTS: RefCell<HashMap<i32, Role>> = RefCell::default();
+}
+
+/// Another color for the text of a button with an ID. CEF reports a new theme
+/// also when only the title bar gets another color, and a button that did not
+/// know this one would return to the color that it began with.
+pub fn recolor(b: &LabelButton, text: Role) {
+    TEXTS.with_borrow_mut(|t| t.insert(b.id(), text));
+    b.set_enabled_text_colors(color(text));
+}
+
 wrap_button_delegate! {
     struct Controls { text: Role, back: Role }
     impl ViewDelegate {
         fn on_theme_changed(&self, view: Option<&mut View>) {
             if let Some(b) = view.and_then(|v| v.as_button()).and_then(|b| b.as_label_button()) {
                 b.set_background_color(color(self.back));
-                paint(&b, self.text, self.back);
+                let text = TEXTS.with_borrow(|t| t.get(&b.id()).copied());
+                paint(&b, text.unwrap_or(self.text), self.back);
             }
         }
         fn on_focus(&self, view: Option<&mut View>) {

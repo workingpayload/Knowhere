@@ -4,13 +4,14 @@ use super::{
     commands::*,
     glass::{self, Canvas, lift},
     pages, state,
+    system::Effects,
     theme::{self, Fit, Role},
     ui,
 };
 use browser_core::{Destination, Entry, GROUP_COLORS, Group, GroupId, Tab, TabId, fit};
-use browser_glass::{Area, Icon, Rgb};
+use browser_glass::{Area, Icon, Rgb, Slide};
 use cef::*;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::HashMap, time::Instant};
 
 const PINNED: i32 = 44;
 const NARROW: i32 = 120;
@@ -59,8 +60,21 @@ impl PartialEq for Painted {
             && icon(self) == icon(other)
     }
 }
+/// The mark of the selected tab, which slides from one tab to the next. Its
+/// place is the one in the strip or in the list of the column.
+#[derive(Clone, Copy)]
+struct Mark {
+    tab: TabId,
+    vertical: bool,
+    slide: Slide,
+    /// None while it rests.
+    last: Option<Instant>,
+    strength: f32,
+    focused: bool,
+}
 #[derive(Default)]
 struct Bar {
+    mark: Option<Mark>,
     painted: HashMap<TabId, Painted>,
     built: Built,
     /// The IDs of the buttons that the arrow keys visit.
@@ -106,7 +120,7 @@ pub fn build(w: &Window) -> Option<()> {
     };
     let (row, _) = theme::row(around, 0)?;
     row.set_id(STRIP_ROW);
-    let strip = glass::cover(&row, Role::Bar, Fit::Bar(40), draw_strip)?;
+    let strip = glass::cover_tabs(&row, Role::Bar, Fit::Bar(40), draw_strip)?;
     strip.set_id(STRIP);
     w.add_child_view(Some(&mut View::from(&strip)));
     Some(())
@@ -132,6 +146,88 @@ pub fn build_column(body: &Panel) -> Option<()> {
 }
 
 // ---- Pictures ----
+
+/// Moves the mark toward the selected tab. True until it has arrived.
+pub fn slide(w: &Window, effects: Effects) -> bool {
+    let before = bar(|b| b.mark.take());
+    let mark = next(w, effects, before);
+    bar(|b| b.mark = mark);
+    mark.is_some_and(|m| m.last.is_some())
+}
+
+fn next(w: &Window, effects: Effects, before: Option<Mark>) -> Option<Mark> {
+    let (tab, color, vertical) = state(|s| {
+        let tab = s.tabs.get(s.tabs.active?)?;
+        let group = tab.group.and_then(|g| s.tabs.get_group(g));
+        Some((tab.id, group.map(|g| g.color), s.prefs.vertical_tabs))
+    })?;
+    let main = ui::label(w, TAB_BASE + tab * 4)?;
+    let holder = w.view_for_id(if vertical { COLUMN_LIST } else { STRIP })?;
+    if main.is_drawn() == 0 {
+        return None;
+    }
+    let from = holder.bounds_in_screen();
+    let area = |b: &LabelButton| {
+        let r = b.bounds_in_screen();
+        let (x, y) = ((r.x - from.x) as f32, (r.y - from.y) as f32);
+        Area::new(x, y, r.width as f32, r.height as f32)
+    };
+    let (mut to, mut lifted) = (area(&main), lift(&main));
+    if let Some(close) = ui::label(w, TAB_BASE + tab * 4 + 1) {
+        to = to.with(area(&close));
+        lifted = lifted.max(lift(&close));
+    }
+    let strength = if vertical && color.is_none() {
+        0.8
+    } else {
+        1.0
+    };
+    let fill = match color {
+        Some(color) => (theme::group(color), 0.8 + 0.2 * lifted),
+        None if vertical => Canvas::chosen(lifted),
+        None => glass::fill(effects.solid, strength),
+    };
+    let now = Instant::now();
+    let mut mark = Mark {
+        tab,
+        vertical,
+        slide: Slide::new(to, fill),
+        last: None,
+        strength,
+        focused: main.has_focus() == 1,
+    };
+    // A tab that only gets another place, as in a new size of the window, has
+    // its mark at once.
+    if let Some(before) = before
+        && before.vertical == vertical
+        && (before.tab != tab || before.last.is_some())
+        && !effects.still
+    {
+        let time = before.last.map_or(0.0, |last| (now - last).as_secs_f32());
+        mark.slide = before.slide;
+        mark.last = mark.slide.step(to, fill, time).then_some(now);
+    }
+    Some(mark)
+}
+
+/// Draws the mark and returns its place. `origin` is the place of the picture.
+fn draw_mark(c: &mut Canvas, origin: (i32, i32)) -> Option<Area> {
+    let mark = bar(|b| b.mark)?;
+    let place = mark.slide.area();
+    let area = Area {
+        x: place.x - origin.0 as f32,
+        y: place.y - origin.1 as f32,
+        ..place
+    };
+    // Most rows of the column are elsewhere.
+    if area.y >= c.whole().h || area.y + area.h <= 0.0 {
+        return None;
+    }
+    let radius = if mark.vertical { 10.0 } else { area.h / 2.0 };
+    let fill = Some(mark.slide.fill());
+    c.plate(area, radius, mark.strength, fill, mark.focused);
+    Some(area)
+}
 
 /// A tab or the head of a group as it is on the screen.
 struct Part {
@@ -173,25 +269,24 @@ fn part(c: &Canvas, w: &Window, entry: Entry) -> Option<Part> {
 }
 
 impl Part {
-    /// None if nothing sets it apart from the others.
+    /// All but the mark of the selected tab. None if nothing sets it apart from
+    /// the others.
     fn draw(&self, c: &mut Canvas, column: bool) -> Option<()> {
         c.text(&self.main);
         let focused = self.main.has_focus() == 1;
         let group = self.group.map(|(_, color)| color);
-        let shown = if let Some(color) = group.filter(|_| self.head || self.selected) {
+        let shown = if self.selected {
+            Some(())
+        } else if let Some(color) = group.filter(|_| self.head) {
             let radius = if column { 10.0 } else { self.area.h / 2.0 };
             let tint = Some((color, 0.8 + 0.2 * self.lift));
             c.plate(self.area, radius, 1.0, tint, focused);
             Some(())
         } else if column {
-            c.row(self.area, self.selected, self.lift, focused)
+            c.row(self.area, false, self.lift, focused)
         } else {
-            (self.selected || self.lift > 0.0 || focused).then(|| {
-                let strength = if self.selected {
-                    1.0
-                } else {
-                    0.25 + 0.3 * self.lift
-                };
+            (self.lift > 0.0 || focused).then(|| {
+                let strength = 0.25 + 0.3 * self.lift;
                 c.plate(self.area, self.area.h / 2.0, strength, None, focused);
             })
         };
@@ -224,10 +319,13 @@ fn draw_strip(c: &mut Canvas, w: &Window, _: &Panel) -> Option<()> {
             c.flat(area, area.h / 2.0, color, 0.35);
         }
     }
+    let mark = draw_mark(c, (0, 0));
     let mut calm = false;
     for part in &parts {
         let shown = part.draw(c, false).is_some();
-        if calm && !shown {
+        let x = part.area.x;
+        let covered = mark.is_some_and(|m| (m.x..=m.x + m.w).contains(&x));
+        if calm && !shown && !covered {
             let line = Area::new(part.area.x, part.area.y + 8.0, 1.0, part.area.h - 16.0);
             c.flat(line, 0.0, theme::rgb(Role::Quiet), 0.35);
         }
@@ -284,8 +382,10 @@ fn draw_row(c: &mut Canvas, w: &Window, row: &Panel) -> Option<()> {
     if let Some((_, color)) = part.group {
         c.flat(part.area, 10.0, color, 0.35);
     }
+    let place = row.bounds();
+    let mark = draw_mark(c, (place.x, place.y));
     let shown = part.draw(c, true);
-    shown.or(part.group.map(|_| ()))
+    shown.or(mark.or(part.group.map(|_| part.area)).map(|_| ()))
 }
 pub fn title(tab: &Tab, start: &[String]) -> String {
     let page = &tab.page;
@@ -483,7 +583,7 @@ fn make(w: &Window, built: &Built) -> Option<()> {
             row.add_child_view(Some(&mut View::from(b)));
         }
         layout.set_flex_for_view(Some(&mut View::from(buttons.first()?)), 1);
-        let row = glass::cover(&row, Role::Raised, Fit::Bar(ROW), draw_row)?;
+        let row = glass::cover_tabs(&row, Role::Raised, Fit::Bar(ROW), draw_row)?;
         list.add_child_view(Some(&mut View::from(&row)));
         Some(())
     };
@@ -635,7 +735,7 @@ fn paint_tab(w: &Window, id: TabId, vertical: bool) {
             "Segoe UI, 13px"
         })));
         b.set_image(ButtonState::NORMAL, painted.icon.clone().as_mut());
-        b.set_enabled_text_colors(theme::color(color));
+        theme::recolor(&b, color);
         ui::say(&b, &painted.shown, &painted.name);
         b.set_accessible_name(Some(&CefString::from(painted.described.as_str())));
     }

@@ -132,6 +132,16 @@ impl Wash {
         }
     }
 
+    /// `share` of the other light, the rest of this one.
+    pub fn mix(&self, other: &Self, share: f32) -> Self {
+        Self {
+            dark: other.dark,
+            top: self.top.mix(other.top, share),
+            base: self.base.mix(other.base, share),
+            glow: std::array::from_fn(|i| self.glow[i].mix(other.glow[i], share)),
+        }
+    }
+
     /// The color of the title bar.
     pub fn top(&self) -> Rgb {
         self.top

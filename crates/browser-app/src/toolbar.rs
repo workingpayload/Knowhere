@@ -188,7 +188,7 @@ fn draw(c: &mut Canvas, w: &Window, _: &Panel) -> Option<()> {
 pub fn show_status(w: &Window, text: &str, color: Role, icon: Icon) {
     if let Some(b) = label(w, STATUS) {
         b.set_text(Some(&CefString::from(text)));
-        b.set_enabled_text_colors(theme::color(color));
+        theme::recolor(&b, color);
         look(|l| l.status = (icon, color));
     }
 }

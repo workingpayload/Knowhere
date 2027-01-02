@@ -6,6 +6,7 @@
 use super::{
     menus, state,
     system::{self, Effects},
+    tabbar,
     theme::{self, Fit, Role},
     ui,
 };
@@ -33,7 +34,7 @@ pub const AFLOAT: Insets = Insets {
 
 /// From the colors of one page to those of the next.
 const FADE: Duration = Duration::from_millis(240);
-const STEP_MS: i64 = 16;
+const STEP: Duration = Duration::from_millis(16);
 /// Icons arrive after their page.
 const ICON_MS: u64 = 700;
 
@@ -46,6 +47,9 @@ struct Sheet {
     painting: Painting,
     /// What was there before the window got other colors.
     before: Option<Picture>,
+    /// Shows something that slides. Fading between two pictures would show it
+    /// twice, so each step is drawn in the colors of that moment.
+    slides: bool,
     filled: bool,
 }
 
@@ -63,6 +67,7 @@ struct Fade {
     start: Instant,
     /// The color of the title bar at the start.
     top: Rgb,
+    wash: Wash,
 }
 
 impl Fade {
@@ -78,6 +83,8 @@ struct Glass {
     sheets: Vec<Sheet>,
     /// The next redraw is on its way.
     waiting: bool,
+    /// So is the next step of a movement.
+    stepping: bool,
     effects: Effects,
     /// None before the first picture, as are the next three.
     wash: Option<Wash>,
@@ -113,6 +120,15 @@ wrap_button_delegate! {
 
 /// Puts a picture above the controls of a bar.
 pub fn cover(content: &Panel, back: Role, fit: Fit, draw: Draw) -> Option<Panel> {
+    add(content, back, fit, draw, false)
+}
+
+/// The same for the bars with the mark of the selected tab.
+pub fn cover_tabs(content: &Panel, back: Role, fit: Fit, draw: Draw) -> Option<Panel> {
+    add(content, back, fit, draw, true)
+}
+
+fn add(content: &Panel, back: Role, fit: Fit, draw: Draw, slides: bool) -> Option<Panel> {
     let holder = theme::panel(back, fit)?;
     holder.set_to_fill_layout();
     let empty = CefString::from("");
@@ -135,6 +151,7 @@ pub fn cover(content: &Panel, back: Role, fit: Fit, draw: Draw) -> Option<Panel>
         draw,
         painting: Painting::default(),
         before: None,
+        slides,
         filled: false,
     };
     glass(|g| g.sheets.push(sheet));
@@ -200,6 +217,11 @@ pub fn touch() {
     }
 }
 
+fn step() {
+    glass(|g| g.stepping = false);
+    redraw();
+}
+
 fn redraw() {
     match state(|s| s.window.clone()) {
         Some(w) => draw(&w),
@@ -214,6 +236,7 @@ pub fn end() {
 
 /// Bring the pictures up to date at once. Only what changed is drawn again.
 pub fn draw(w: &Window) {
+    let start = Instant::now();
     w.layout();
     let (dark, scale) = (
         theme::dark(),
@@ -223,6 +246,7 @@ pub fn draw(w: &Window) {
         g.waiting = false;
         g.effects
     });
+    let sliding = tabbar::slide(w, effects);
     let wash = if effects.solid {
         Wash::plain(theme::rgb(Role::Bar), dark)
     } else {
@@ -234,9 +258,15 @@ pub fn draw(w: &Window) {
         let turned = before.is_some_and(|before| before != wash);
         if turned {
             let smooth = !effects.still && before.is_some_and(|before| before.dark == dark);
-            g.fade = g.title.filter(|_| smooth).map(|(top, _)| Fade {
+            let shown = before.map(|before| match (&g.fade, running) {
+                (Some(fade), Some(share)) => fade.wash.mix(&before, share),
+                _ => before,
+            });
+            let from = g.title.zip(shown).filter(|_| smooth);
+            g.fade = from.map(|((top, _), wash)| Fade {
                 start: Instant::now(),
                 top,
+                wash,
             });
         }
         let rescaled = g.scale.replace(scale).is_some_and(|before| before != scale);
@@ -248,13 +278,18 @@ pub fn draw(w: &Window) {
         h.is_valid() == 1 && (h.is_attached() == 1 || h.parent_view().is_some())
     });
     let (share, from) = glass(|g| match &g.fade {
-        Some(fade) => (fade.share(), Some(fade.top)),
+        Some(fade) => (fade.share(), Some((fade.top, fade.wash))),
         None => (None, None),
     });
+    let between = match (&from, share) {
+        (Some((_, from)), Some(share)) => from.mix(&wash, share),
+        _ => wash,
+    };
     let window = w.client_area_bounds_in_screen();
     for sheet in &mut sheets {
         if turned {
-            sheet.before = share.map(|_| sheet.shown(running));
+            let fades = share.filter(|_| !sheet.slides);
+            sheet.before = fades.map(|_| sheet.shown(running));
         }
         let place = sheet.holder.bounds_in_screen();
         if sheet.holder.is_drawn() == 0 || place.width < 1 || place.height < 1 {
@@ -269,7 +304,7 @@ pub fn draw(w: &Window) {
                 scale,
                 dark,
                 back: Some(Back {
-                    wash,
+                    wash: if sheet.slides { between } else { wash },
                     origin: ((place.x - window.x) as f32, (place.y - window.y) as f32),
                     window: window.width as f32,
                 }),
@@ -287,7 +322,7 @@ pub fn draw(w: &Window) {
         }
     }
     let top = match (from, share) {
-        (Some(from), Some(share)) => from.mix(wash.top(), share),
+        (Some((from, _)), Some(share)) => from.mix(wash.top(), share),
         _ => wash.top(),
     };
     if glass(|g| g.title.replace((top, dark))) != Some((top, dark)) {
@@ -300,12 +335,12 @@ pub fn draw(w: &Window) {
         g.sheets = sheets;
         if share.is_none() {
             g.fade = None;
-            return false;
         }
-        !mem::replace(&mut g.waiting, true)
+        (share.is_some() || sliding) && !mem::replace(&mut g.stepping, true)
     });
     if next {
-        ui::post_after(ui::Cmd::call(redraw), STEP_MS);
+        let rest = STEP.saturating_sub(start.elapsed());
+        ui::post_after(ui::Cmd::call(step), rest.as_millis() as i64);
     }
     if rescaled {
         // Some controls have pictures of their own.
@@ -510,6 +545,15 @@ pub struct Canvas {
     texts: Vec<View>,
 }
 
+/// The color of a raised part without a tint.
+pub fn fill(solid: bool, strength: f32) -> (Rgb, f32) {
+    if solid {
+        (theme::rgb(Role::Text), 0.18 * strength)
+    } else {
+        Shape::plate(Area::default(), 0.0, theme::dark(), strength).fill
+    }
+}
+
 /// How strongly a control answers to the mouse.
 pub fn lift(b: &LabelButton) -> f32 {
     if menus::is_open(b.id()) {
@@ -606,7 +650,7 @@ impl Canvas {
     ) {
         let ring = self.mark(focused);
         let shape = if self.solid {
-            let (color, cover) = tint.unwrap_or((theme::rgb(Role::Text), 0.18 * strength));
+            let (color, cover) = tint.unwrap_or_else(|| fill(true, strength));
             Shape::flat(area, radius, color, cover)
         } else {
             let shape = Shape::plate(area, radius, self.dark, strength);
@@ -623,10 +667,15 @@ impl Canvas {
         }
     }
 
+    /// The color of the chosen line of a list.
+    pub fn chosen(lift: f32) -> (Rgb, f32) {
+        (theme::rgb(Role::Accent), 0.2 + 0.06 * lift)
+    }
+
     /// A line of a list. None if nothing sets it apart from the others.
     pub fn row(&mut self, area: Area, chosen: bool, lift: f32, focused: bool) -> Option<()> {
         let tint = if chosen {
-            (theme::rgb(Role::Accent), 0.2 + 0.06 * lift)
+            Self::chosen(lift)
         } else {
             (theme::rgb(Role::Text), 0.05 + 0.06 * lift)
         };
