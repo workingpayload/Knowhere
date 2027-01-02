@@ -1,6 +1,6 @@
 # Privacy policy
 
-For Knowhere 0.2.0 on Windows. 1 January 2027.
+For Knowhere 0.3.0 on Windows. 2 January 2027.
 
 **The makers of this browser receive no data about you.** There is no account, no telemetry and no crash report. The project runs no server.
 
@@ -10,7 +10,7 @@ For Knowhere 0.2.0 on Windows. 1 January 2027.
 | --- | --- | --- |
 | easylist.to | When a filter list is missing or older than four days, and when you update the lists | Your IP address, and that a Chromium browser asks. No cookies. |
 | Google | While the browser runs, Chromium downloads its own components, such as lists of revoked certificates | Your IP address and technical details of the browser |
-| The update server | Only in versions that were built with an update address. **Versions 0.1.0 and 0.2.0 have none.** Once a day, unless you turn it off in Settings | Your IP address, and that a Chromium browser asks. No cookies and no number that identifies you. |
+| The update server | Only in versions that were built with an update address. **Versions 0.1.0, 0.2.0 and 0.3.0 have none.** Once a day, unless you turn it off in Settings | Your IP address, and that a Chromium browser asks. No cookies and no number that identifies you. |
 
 ## What others learn when you use it
 

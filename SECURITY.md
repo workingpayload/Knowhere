@@ -1,6 +1,6 @@
 # Security
 
-The published versions 0.1.0 and 0.2.0 are for testing only. **No independent security review has taken place, and the bundled Chromium is out of support and has known critical holes.** Do not use it for everyday browsing or for sensitive accounts. The [Level 9 record](docs/LEVEL9.md) says what was checked and what was not.
+The published versions 0.1.0, 0.2.0 and 0.3.0 are for testing only. **No independent security review has taken place, and the bundled Chromium is out of support and has known critical holes.** Do not use it for everyday browsing or for sensitive accounts. The [Level 9 record](docs/LEVEL9.md) says what was checked and what was not.
 
 ## Report a vulnerability
 
@@ -34,7 +34,7 @@ These times are goals, not promises. They count from the day a CEF build with th
 
 - Use only a CEF branch that still gets security fixes. Prefer the long-term branch, and move before its support ends.
 - `packaging\engine.py` compares the engine with the CEF builds and the `cef` crate. A workflow runs it and `cargo audit` each morning. [Release a version](docs/RELEASING.md) has the steps.
-- Offer a build with a known unfixed critical hole only as a pre-release for testing, and say so in its notes. This applies to 0.1.0 and 0.2.0.
+- Offer a build with a known unfixed critical hole only as a pre-release for testing, and say so in its notes. This applies to 0.1.0, 0.2.0 and 0.3.0.
 - After each change of CEF, run the checks in the [Level 9 record](docs/LEVEL9.md) again.
 - Installed copies can update themselves, but no update address and key are set yet. Until then nobody who has a copy receives a fix.
 

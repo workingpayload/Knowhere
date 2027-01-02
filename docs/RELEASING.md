@@ -4,7 +4,7 @@
 
 ## Before the first full release
 
-0.1.0 and 0.2.0 went out without these, as pre-releases for testing.
+0.1.0, 0.2.0 and 0.3.0 went out without these, as pre-releases for testing.
 
 1. **Replace the engine.** `python packaging\engine.py` must report nothing to do. It fails today, because CEF 158 gets no more fixes.
 2. Let the build workflow run, and see that its `install` job passes.
@@ -13,7 +13,7 @@
 5. Decide on the address for updates and make the key, as described below.
 6. Have the name checked. Knowhere is also a place in Marvel comics and films. Trademark registers and the Microsoft Store were not searched.
 
-Someone who installs a version without an address never gets an update, and must install the next one by hand. That is so for 0.1.0 and 0.2.0.
+Someone who installs a version without an address never gets an update, and must install the next one by hand. That is so for 0.1.0, 0.2.0 and 0.3.0.
 
 ## The update key
 

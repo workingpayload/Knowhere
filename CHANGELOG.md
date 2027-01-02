@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0, pre-release, 2027-01-02
 
 - Downloads can be paused and resumed, one by one or all together. If the connection breaks, the part that arrived is kept and the download can go on from there, as long as the server allows it.
 - Three downloads run at the same time and the others wait. Settings offer one, three, five or all, and "Start now" starts a waiting one at once.
